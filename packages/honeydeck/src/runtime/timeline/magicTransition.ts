@@ -13,6 +13,7 @@ type HiddenOriginal = {
 
 type MagicClonePlan = {
 	wrapper: HTMLDivElement;
+	zoomDiv: HTMLDivElement;
 	fromRect: DOMRect;
 	toRect: DOMRect;
 	fromOpacity: number;
@@ -64,6 +65,7 @@ export function startMagicTransition({
 
 	if (plans.length === 0) return () => {};
 	if (typeof plans[0]?.wrapper.animate !== "function") return () => {};
+	if (typeof plans[0]?.zoomDiv.animate !== "function") return () => {};
 
 	const hiddenOriginals = hideOriginals(fromElements, toElements);
 	const animations: Animation[] = [];
@@ -89,15 +91,16 @@ export function startMagicTransition({
 
 		for (const plan of plans) {
 			overlay.appendChild(plan.wrapper);
-			const offset = alignCloneToRect(plan.wrapper, plan.fromRect, scale);
+			const offset = alignCloneToRect(plan.wrapper, plan.fromRect);
 			applyCloneFrame(
 				plan.wrapper,
+				plan.zoomDiv,
 				plan.fromRect,
 				plan.fromOpacity,
 				scale,
 				offset,
 			);
-			const animation = animateClone({
+			const cloneAnimations = animateClone({
 				...plan,
 				duration,
 				easing,
@@ -105,8 +108,9 @@ export function startMagicTransition({
 				offsetX: offset.x,
 				offsetY: offset.y,
 			});
-			if (!animation) throw new Error("Magic transition animation failed");
-			animations.push(animation);
+			if (!cloneAnimations)
+				throw new Error("Magic transition animation failed");
+			animations.push(...cloneAnimations);
 		}
 	} catch {
 		cleanup();
@@ -148,7 +152,7 @@ function createMagicClonePlans(
 		const to = toElements.get(id);
 		if (from && to) {
 			plans.push({
-				wrapper: createMagicClone(to.element, to.rect, scale),
+				...createMagicClone(to.element, to.rect, scale),
 				fromRect: from.rect,
 				toRect: to.rect,
 				fromOpacity: 1,
@@ -159,7 +163,7 @@ function createMagicClonePlans(
 
 		if (from) {
 			plans.push({
-				wrapper: createMagicClone(from.element, from.rect, scale),
+				...createMagicClone(from.element, from.rect, scale),
 				fromRect: from.rect,
 				toRect: from.rect,
 				fromOpacity: 1,
@@ -170,7 +174,7 @@ function createMagicClonePlans(
 
 		if (to) {
 			plans.push({
-				wrapper: createMagicClone(to.element, to.rect, scale),
+				...createMagicClone(to.element, to.rect, scale),
 				fromRect: to.rect,
 				toRect: to.rect,
 				fromOpacity: 0,
@@ -212,24 +216,33 @@ function createMagicClone(
 	source: HTMLElement,
 	rect: DOMRect,
 	scale: number,
-): HTMLDivElement {
+): { wrapper: HTMLDivElement; zoomDiv: HTMLDivElement } {
+	// Firefox mis-computes an animated `transform` on an element that also has
+	// a live `zoom` (bugzilla.mozilla.org/show_bug.cgi?id=1909280), so the two
+	// must never live on the same node. The wrapper only ever gets `transform`
+	// (plain, unzoomed viewport pixels) and positions the clone; the nested
+	// zoomDiv only ever gets `zoom` (like the slide canvas does, to fix emoji
+	// rendering) and never moves on its own.
 	const wrapper = document.createElement("div");
 	wrapper.style.position = "fixed";
 	wrapper.style.left = "0px";
 	wrapper.style.top = "0px";
 	wrapper.style.margin = "0";
-	// Clones live in an unscaled fixed overlay, so the wrapper scales itself with
-	// CSS `zoom` exactly like the slide canvas does. Slide-local sizes stay in
-	// logical canvas pixels; measured viewport rects are divided by the scale.
-	wrapper.style.zoom = `${scale}`;
-	wrapper.style.width = `${rect.width / scale}px`;
-	wrapper.style.height = `${rect.height / scale}px`;
 	wrapper.style.pointerEvents = "none";
 	wrapper.style.transformOrigin = "top left";
-	wrapper.style.transform = transformForRect(rect, scale, 0, 0);
+	wrapper.style.transform = transformForRect(rect, 0, 0);
 	wrapper.style.opacity = "1";
 	wrapper.style.overflow = "visible";
 	wrapper.style.lineHeight = "0";
+
+	const zoomDiv = document.createElement("div");
+	zoomDiv.style.zoom = `${scale}`;
+	zoomDiv.style.width = `${rect.width / scale}px`;
+	zoomDiv.style.height = `${rect.height / scale}px`;
+	zoomDiv.style.margin = "0";
+	zoomDiv.style.overflow = "visible";
+	zoomDiv.style.lineHeight = "0";
+	wrapper.appendChild(zoomDiv);
 
 	const clone = source.cloneNode(true) as HTMLElement;
 	const sourceDisplay = window.getComputedStyle(source).display;
@@ -252,8 +265,8 @@ function createMagicClone(
 	clone.style.pointerEvents = "none";
 	clone.style.transformOrigin = "top left";
 	clone.style.verticalAlign = "top";
-	wrapper.appendChild(clone);
-	return wrapper;
+	zoomDiv.appendChild(clone);
+	return { wrapper, zoomDiv };
 }
 
 function copyComputedStyles(source: Element, clone: Element) {
@@ -281,34 +294,38 @@ function copyComputedStyles(source: Element, clone: Element) {
 function alignCloneToRect(
 	wrapper: HTMLDivElement,
 	rect: DOMRect,
-	scale: number,
 ): { x: number; y: number } {
 	const wrapperRect = wrapper.getBoundingClientRect();
-	const cloneRect =
-		wrapper.firstElementChild?.getBoundingClientRect() ?? wrapperRect;
+	const clone = wrapper.firstElementChild?.firstElementChild ?? null;
+	const cloneRect = clone?.getBoundingClientRect() ?? wrapperRect;
+	// Both rects are measured viewport (zoom-inclusive) positions, so the
+	// offset between them is already in plain pixels regardless of the
+	// zoomDiv's `zoom` factor - no scale division needed here.
 	const x = cloneRect.left - wrapperRect.left;
 	const y = cloneRect.top - wrapperRect.top;
 	wrapper.style.left = "0px";
 	wrapper.style.top = "0px";
-	wrapper.style.transform = transformForRect(rect, scale, x, y);
+	wrapper.style.transform = transformForRect(rect, x, y);
 	return { x, y };
 }
 
 function applyCloneFrame(
 	wrapper: HTMLDivElement,
+	zoomDiv: HTMLDivElement,
 	rect: DOMRect,
 	opacity: number,
 	scale: number,
 	offset: { x: number; y: number },
 ) {
-	wrapper.style.width = `${rect.width / scale}px`;
-	wrapper.style.height = `${rect.height / scale}px`;
+	zoomDiv.style.width = `${rect.width / scale}px`;
+	zoomDiv.style.height = `${rect.height / scale}px`;
 	wrapper.style.opacity = `${opacity}`;
-	wrapper.style.transform = transformForRect(rect, scale, offset.x, offset.y);
+	wrapper.style.transform = transformForRect(rect, offset.x, offset.y);
 }
 
 function animateClone({
 	wrapper,
+	zoomDiv,
 	fromRect,
 	toRect,
 	fromOpacity,
@@ -324,37 +341,57 @@ function animateClone({
 	scale: number;
 	offsetX: number;
 	offsetY: number;
-}): Animation | null {
-	const keyframes: Keyframe[] = [
+}): Animation[] | null {
+	if (
+		typeof wrapper.animate !== "function" ||
+		typeof zoomDiv.animate !== "function"
+	) {
+		return null;
+	}
+
+	// The position/opacity animation (transform) and the size animation
+	// (width/height, inside the zoomed content div) must stay on separate
+	// elements - see the note in createMagicClone - so they're driven by two
+	// synchronized Web Animations instead of one.
+	const wrapperKeyframes: Keyframe[] = [
+		{
+			opacity: fromOpacity,
+			transform: transformForRect(fromRect, offsetX, offsetY),
+		},
+		{
+			opacity: toOpacity,
+			transform: transformForRect(toRect, offsetX, offsetY),
+		},
+	];
+	const zoomDivKeyframes: Keyframe[] = [
 		{
 			width: `${fromRect.width / scale}px`,
 			height: `${fromRect.height / scale}px`,
-			opacity: fromOpacity,
-			transform: transformForRect(fromRect, scale, offsetX, offsetY),
 		},
 		{
 			width: `${toRect.width / scale}px`,
 			height: `${toRect.height / scale}px`,
-			opacity: toOpacity,
-			transform: transformForRect(toRect, scale, offsetX, offsetY),
 		},
 	];
 
-	if (typeof wrapper.animate !== "function") return null;
+	const options: KeyframeAnimationOptions = { duration, easing, fill: "both" };
+	const fallbackOptions: KeyframeAnimationOptions = {
+		duration,
+		easing: "ease",
+		fill: "both",
+	};
 
 	try {
-		return wrapper.animate(keyframes, {
-			duration,
-			easing,
-			fill: "both",
-		});
+		return [
+			wrapper.animate(wrapperKeyframes, options),
+			zoomDiv.animate(zoomDivKeyframes, options),
+		];
 	} catch {
 		try {
-			return wrapper.animate(keyframes, {
-				duration,
-				easing: "ease",
-				fill: "both",
-			});
+			return [
+				wrapper.animate(wrapperKeyframes, fallbackOptions),
+				zoomDiv.animate(zoomDivKeyframes, fallbackOptions),
+			];
 		} catch {
 			return null;
 		}
@@ -362,17 +399,16 @@ function animateClone({
 }
 
 /**
- * Positions a clone wrapper on a measured viewport rect. The wrapper carries
- * `zoom: scale`, so its own translation lengths are scaled too and the measured
- * viewport offsets are divided by the scale.
+ * Positions the (unzoomed) clone wrapper on a measured viewport rect. The
+ * wrapper never carries `zoom`, so its transform is always in plain viewport
+ * pixels - no scale math required.
  */
 function transformForRect(
 	rect: DOMRect,
-	scale: number,
 	offsetX: number,
 	offsetY: number,
 ): string {
-	const x = (rect.left - offsetX) / scale;
-	const y = (rect.top - offsetY) / scale;
+	const x = rect.left - offsetX;
+	const y = rect.top - offsetY;
 	return `translate(${x}px, ${y}px)`;
 }
