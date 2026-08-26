@@ -571,6 +571,19 @@ Press <Keyboard keys={["→", "d"]} separator=" / " /> to step through highlight
 
 ---
 
+# Character Highlights ✂️
+
+Add `line:from-to` to spotlight part of a line:
+
+```typescript {1:7-11|2:7-11|1:15-18,2:15-17|all}
+const width = 1280
+const scale = 0.8
+```
+
+Characters outside the range dim while the rest of the line stays bright.
+
+---
+
 # Magic Code ✨
 
 Magic Code morphs between precompiled Shiki token states and still follows the slide timeline:

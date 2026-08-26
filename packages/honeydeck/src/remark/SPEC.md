@@ -57,7 +57,35 @@ Syntax:
 - `{2-3|5|all}` — start with lines 2-3 active, then step to line 5, then all
 - `|` separates code highlight groups; every group after the first adds one timeline step
 
+### Character Range Syntax
+
+A group entry can restrict the highlight to part of a line with `<line>:<from>-<to>`.
+
+````mdx
+```ts {1:7-13|2:7-13|all}
+const greeting = "hi"
+const audience = "deck"
+```
+````
+
+Syntax:
+
+- `{2:5-10}` — highlight characters 5 through 10 on line 2
+- `{2:5}` — highlight only character 5 on line 2
+- `{1,2:5-10}` — full line 1 plus characters 5 through 10 on line 2
+- `{3:1-4,3:9-12}` — two character ranges on line 3
+- Character positions are 1-based and inclusive, counted in the raw source line including leading whitespace
+- Character ranges combine freely with full lines, line ranges, `all`, and `|` groups
+- Character ranges attach to a single line number; `2-3:5-10` is not supported
+- Malformed line or character specs are ignored
+
 ### Behavior
+
+- Full-line highlighting is the default; a group entry without `:` highlights the whole line
+- A line that a group highlights only through character ranges keeps full brightness, and the characters outside those ranges on that line are dimmed
+- A line listed as a full line stays fully highlighted even when the same group also lists character ranges for it
+- Character ranges that reach past the end of a line dim the remaining characters of that line only
+- In Magic Code blocks, character ranges highlight every syntax token that overlaps the range
 
 - Stepped code blocks show the first metadata group immediately, including at slide step 0 when the block is visible
 - Each later code group adds one timeline step
@@ -116,7 +144,7 @@ Rules:
 - Zero inner code fences render nothing and add no timeline steps.
 - One inner code fence renders one code state with normal Honeydeck code highlighting/step behavior.
 - Two or more inner code fences render one animated code block backed by build-time precompiled Shiki Magic Move token data for Honeydeck's built-in light and dark syntax themes.
-- Inner code fences keep normal Honeydeck code fence behavior, including language selection and line-highlight metadata.
+- Inner code fences keep normal Honeydeck code fence behavior, including language selection and line-highlight metadata. Character ranges highlight every syntax token they overlap, because Magic Move animates whole tokens.
 - Inner code fences may use different languages, though animations are expected to look best when states use the same language.
 - Magic Code uses the same visual treatment and copy affordance as normal Honeydeck code blocks.
 - Copying copies the currently visible code text. Highlight-only steps copy the same code text; morph steps copy the active state's code text.
@@ -152,8 +180,8 @@ Timeline:
 
 ### Visual Style
 
-- Highlighted lines: normal brightness
-- Non-highlighted lines: dimmed (reduced opacity)
+- Highlighted lines and characters: normal brightness
+- Non-highlighted lines and characters: dimmed (reduced opacity)
 - No background stripe
 - Magic Code uses the same code block surface, syntax colors, typography, light/dark behavior, and copy button as normal code blocks
 - Honeydeck ships the Shiki Magic Move transition CSS through its base theme CSS; deck authors do not import Magic Move CSS manually
@@ -161,4 +189,4 @@ Timeline:
 
 ### Theme
 
-Code highlighting colors come from Honeydeck's built-in light/dark syntax themes, not from Honeydeck CSS tokens. Honeydeck does not expose syntax theme configuration. The `--honeydeck-code-line-dim-opacity` token controls dimming of non-highlighted lines.
+Code highlighting colors come from Honeydeck's built-in light/dark syntax themes, not from Honeydeck CSS tokens. Honeydeck does not expose syntax theme configuration. The `--honeydeck-code-line-dim-opacity` token controls dimming of non-highlighted lines and characters.

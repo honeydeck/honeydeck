@@ -69,4 +69,11 @@ describe("base theme CSS", () => {
 			/opacity:\s*var\(--honeydeck-code-line-dim-opacity\)/,
 		);
 	});
+
+	it("transitions character-range dimming inside a code line", () => {
+		assert.match(
+			baseCss,
+			/\.honeydeck-code-block \.line > span\[data-dim-groups\]/,
+		);
+	});
 });

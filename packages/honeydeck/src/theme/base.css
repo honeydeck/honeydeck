@@ -536,6 +536,11 @@
 	transition: opacity 150ms ease-in;
 }
 
+/* Character-range highlighting dims single token spans inside a bright line. */
+.honeydeck-code-block .line > span[data-dim-groups] {
+	transition: opacity 150ms ease-in;
+}
+
 .honeydeck-code-block .line[data-highlight="1"] {
 	animation: honeydeck-code-line-highlight-enter 300ms ease-out both;
 }

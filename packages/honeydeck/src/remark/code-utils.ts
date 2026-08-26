@@ -2,8 +2,18 @@
 
 import type { Code } from "mdast";
 
-/** A single step-through group: either an array of 1-based line numbers or 'all'. */
-export type StepGroup = number[] | "all";
+/** A 1-based, inclusive character range on a single 1-based code line. */
+export type CodeCharRange = {
+	line: number;
+	start: number;
+	end: number;
+};
+
+/**
+ * A single step-through group: `'all'` for every line, or fully highlighted
+ * line numbers plus character ranges for partially highlighted lines.
+ */
+export type StepGroup = "all" | { lines: number[]; ranges: CodeCharRange[] };
 
 export type ParsedCodeFence = {
 	lang: string;
@@ -17,7 +27,59 @@ export type MagicCodeDurationResult =
 
 export const DEFAULT_MAGIC_CODE_DURATION = 800;
 
-/** Parse a code fence meta string like `{2|4-5|all}` into step groups. */
+function parsePositiveInt(raw: string): number | null {
+	const value = parseInt(raw.trim(), 10);
+	if (Number.isNaN(value) || value < 1) return null;
+	return value;
+}
+
+/** Parse a character span like `5-10` or `5` into inclusive 1-based bounds. */
+function parseCharSpan(raw: string): { start: number; end: number } | null {
+	const dashIdx = raw.indexOf("-");
+	if (dashIdx === -1) {
+		const only = parsePositiveInt(raw);
+		return only === null ? null : { start: only, end: only };
+	}
+
+	const start = parsePositiveInt(raw.slice(0, dashIdx));
+	const end = parsePositiveInt(raw.slice(dashIdx + 1));
+	if (start === null || end === null || end < start) return null;
+	return { start, end };
+}
+
+/** Parse one group entry: `3`, `3-5`, or `3:7-12`. */
+function parseGroupPart(
+	part: string,
+	lines: number[],
+	ranges: CodeCharRange[],
+): void {
+	const spec = part.trim();
+	if (!spec) return;
+
+	const colonIdx = spec.indexOf(":");
+	if (colonIdx !== -1) {
+		const line = parsePositiveInt(spec.slice(0, colonIdx));
+		const span = parseCharSpan(spec.slice(colonIdx + 1).trim());
+		if (line !== null && span) {
+			ranges.push({ line, start: span.start, end: span.end });
+		}
+		return;
+	}
+
+	const dashIdx = spec.indexOf("-");
+	if (dashIdx === -1) {
+		const line = parsePositiveInt(spec);
+		if (line !== null) lines.push(line);
+		return;
+	}
+
+	const start = parsePositiveInt(spec.slice(0, dashIdx));
+	const end = parsePositiveInt(spec.slice(dashIdx + 1));
+	if (start === null || end === null) return;
+	for (let line = start; line <= end; line++) lines.push(line);
+}
+
+/** Parse a code fence meta string like `{2|4-5|6:3-9|all}` into step groups. */
 export function parseStepMeta(meta: string | null | undefined): StepGroup[] {
 	if (!meta) return [];
 
@@ -32,21 +94,35 @@ export function parseStepMeta(meta: string | null | undefined): StepGroup[] {
 		if (trimmed === "all") return "all";
 
 		const lines: number[] = [];
+		const ranges: CodeCharRange[] = [];
 		for (const part of trimmed.split(",")) {
-			const dashIdx = part.indexOf("-");
-			if (dashIdx !== -1) {
-				const start = parseInt(part.slice(0, dashIdx).trim(), 10);
-				const end = parseInt(part.slice(dashIdx + 1).trim(), 10);
-				if (!Number.isNaN(start) && !Number.isNaN(end)) {
-					for (let i = start; i <= end; i++) lines.push(i);
-				}
-			} else {
-				const n = parseInt(part.trim(), 10);
-				if (!Number.isNaN(n)) lines.push(n);
-			}
+			parseGroupPart(part, lines, ranges);
 		}
-		return lines;
+		return { lines, ranges };
 	});
+}
+
+/** How a step group highlights one line. */
+export type LineHighlightState = "full" | "partial" | "none";
+
+/** Character ranges a group applies to one line, empty for full/no highlight. */
+export function getGroupLineRanges(
+	group: StepGroup,
+	lineNumber: number,
+): CodeCharRange[] {
+	if (group === "all") return [];
+	if (group.lines.includes(lineNumber)) return [];
+	return group.ranges.filter((range) => range.line === lineNumber);
+}
+
+export function getLineHighlightState(
+	group: StepGroup,
+	lineNumber: number,
+): LineHighlightState {
+	if (group === "all") return "full";
+	if (group.lines.includes(lineNumber)) return "full";
+	if (group.ranges.some((range) => range.line === lineNumber)) return "partial";
+	return "none";
 }
 
 export function codeFenceGroups(meta: string | null | undefined): StepGroup[] {

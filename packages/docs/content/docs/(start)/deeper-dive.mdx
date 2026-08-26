@@ -219,6 +219,7 @@ console.log(b)
 - `{2}` highlights line 2 immediately and adds no timeline steps.
 - `{2-3}` highlights lines 2-3 immediately and adds no timeline steps.
 - `{2-3|5|all}` starts with lines 2-3 active, then steps to line 5, then all lines.
+- `{2:5-10}` highlights only characters 5 through 10 of line 2 and dims the rest of that line.
 - Highlight groups after the first interleave with `<Reveal>` in document order.
 
 Magic Code animates between multiple code states. It builds on Shiki Magic Code / Shiki Magic Move while keeping Honeydeck's build-time highlighting and timeline behavior:

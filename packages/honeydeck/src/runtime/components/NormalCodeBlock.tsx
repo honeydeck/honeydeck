@@ -1,7 +1,11 @@
 import { useMemo } from "react";
 import { useTimeline } from "../timeline/TimelineContext.tsx";
 import { CodeBlock } from "./CodeBlock.tsx";
-import { parseJsonProp, type StepGroup } from "./CodeBlockShared.ts";
+import {
+	getLineHighlightState,
+	parseJsonProp,
+	type StepGroup,
+} from "./CodeBlockShared.ts";
 
 type HoneydeckCodeBlockProps = {
 	/** Full shiki HTML output (includes the `<pre>` element). */
@@ -19,6 +23,7 @@ const DATA_HIGHLIGHT_ATTR = /\sdata-highlight=(["'])1\1/g;
 const LINE_SPAN = /<span\b([^>]*)>/g;
 const LINE_CLASS = /\bclass=(["'])[^"']*\bline\b[^"']*\1/;
 const DATA_LINE = /\bdata-line=(["'])(\d+)\1/;
+const DATA_DIM_GROUPS = /\bdata-dim-groups=(["'])([^"']*)\1/;
 const STYLE_ATTR = /\sstyle=(["'])(.*?)\1/g;
 const DIM_STYLE_DECL = "opacity: var(--honeydeck-code-line-dim-opacity);";
 
@@ -37,6 +42,17 @@ function removeDimStyle(html: string): string {
 
 function addHighlightAttributes(attrs: string): string {
 	return `${attrs} data-highlight="1"`;
+}
+
+/**
+ * Token spans carry the step group indexes that dim them (`data-dim-groups`),
+ * precomputed by the remark transform for character-range highlighting.
+ */
+function isDimmedTokenSpan(attrs: string, activeGroupIndex: number): boolean {
+	const dimGroups = attrs.match(DATA_DIM_GROUPS);
+	if (!dimGroups) return false;
+
+	return (dimGroups[2] ?? "").split(/\s+/).includes(String(activeGroupIndex));
 }
 
 function addDimAttributes(attrs: string): string {
@@ -74,15 +90,23 @@ export function applyCodeStepDimming(
 	if (!activeGroup || activeGroup === "all") return cleanHtml;
 
 	return cleanHtml.replace(LINE_SPAN, (match, attrs: string) => {
-		if (!LINE_CLASS.test(attrs)) return match;
+		if (!LINE_CLASS.test(attrs)) {
+			return isDimmedTokenSpan(attrs, activeGroupIndex)
+				? `<span${addDimAttributes(attrs)}>`
+				: match;
+		}
 
 		const dataLine = attrs.match(DATA_LINE);
 		if (!dataLine) return match;
 
 		const lineNumber = parseInt(dataLine[2] ?? "", 10);
-		if (activeGroup.includes(lineNumber)) {
+		const lineState = getLineHighlightState(activeGroup, lineNumber);
+		if (lineState === "full") {
 			return `<span${addHighlightAttributes(attrs)}>`;
 		}
+		// Partially highlighted lines stay bright; their token spans are dimmed
+		// individually so the highlighted characters keep full opacity.
+		if (lineState === "partial") return match;
 
 		return `<span${addDimAttributes(attrs)}>`;
 	});
