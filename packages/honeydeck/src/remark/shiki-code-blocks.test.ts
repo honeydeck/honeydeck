@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compile } from "@mdx-js/mdx";
 import remarkFrontmatter from "remark-frontmatter";
+import { hasWrapFlag } from "../remark/code-utils.ts";
 import { remarkH1Extract } from "../remark/h1-extract.ts";
 import {
 	parseStepMeta,
@@ -35,30 +36,92 @@ describe("parseStepMeta", () => {
 	});
 
 	it("parses a single-group meta as a baseline highlight", () => {
-		assert.deepEqual(parseStepMeta("{2}"), [[2]]);
+		assert.deepEqual(parseStepMeta("{2}"), [{ lines: [2], ranges: [] }]);
 	});
 
 	it("parses two groups", () => {
-		assert.deepEqual(parseStepMeta("{2|4}"), [[2], [4]]);
+		assert.deepEqual(parseStepMeta("{2|4}"), [
+			{ lines: [2], ranges: [] },
+			{ lines: [4], ranges: [] },
+		]);
 	});
 
 	it("parses ranges", () => {
 		assert.deepEqual(parseStepMeta("{1-2|4-5}"), [
-			[1, 2],
-			[4, 5],
+			{ lines: [1, 2], ranges: [] },
+			{ lines: [4, 5], ranges: [] },
 		]);
 	});
 
 	it('parses "all" group', () => {
-		assert.deepEqual(parseStepMeta("{2|4-5|all}"), [[2], [4, 5], "all"]);
+		assert.deepEqual(parseStepMeta("{2|4-5|all}"), [
+			{ lines: [2], ranges: [] },
+			{ lines: [4, 5], ranges: [] },
+			"all",
+		]);
 	});
 
 	it("parses mixed comma + range groups", () => {
 		assert.deepEqual(parseStepMeta("{1,3|2-4|all}"), [
-			[1, 3],
-			[2, 3, 4],
+			{ lines: [1, 3], ranges: [] },
+			{ lines: [2, 3, 4], ranges: [] },
 			"all",
 		]);
+	});
+
+	it("parses character ranges on a single line", () => {
+		assert.deepEqual(parseStepMeta("{2:5-10}"), [
+			{ lines: [], ranges: [{ line: 2, start: 5, end: 10 }] },
+		]);
+	});
+
+	it("parses a single character as a one-character range", () => {
+		assert.deepEqual(parseStepMeta("{2:5}"), [
+			{ lines: [], ranges: [{ line: 2, start: 5, end: 5 }] },
+		]);
+	});
+
+	it("parses full lines and character ranges in the same group", () => {
+		assert.deepEqual(parseStepMeta("{1,3:2-4,3:8-9|all}"), [
+			{
+				lines: [1],
+				ranges: [
+					{ line: 3, start: 2, end: 4 },
+					{ line: 3, start: 8, end: 9 },
+				],
+			},
+			"all",
+		]);
+	});
+
+	it("ignores malformed line and character specs", () => {
+		assert.deepEqual(parseStepMeta("{a|2:x|2:0|2:6-3|3}"), [
+			{ lines: [], ranges: [] },
+			{ lines: [], ranges: [] },
+			{ lines: [], ranges: [] },
+			{ lines: [], ranges: [] },
+			{ lines: [3], ranges: [] },
+		]);
+	});
+});
+
+describe("hasWrapFlag", () => {
+	it("detects a standalone wrap token", () => {
+		assert.equal(hasWrapFlag("wrap"), true);
+		assert.equal(hasWrapFlag("wrap {1|2}"), true);
+		assert.equal(hasWrapFlag("{1|2} wrap"), true);
+		assert.equal(hasWrapFlag("magic-code wrap {duration:300}"), true);
+		assert.equal(hasWrapFlag("wrap{1|2}"), true);
+		assert.equal(hasWrapFlag("{1|2}wrap"), true);
+	});
+
+	it("ignores missing or lookalike tokens", () => {
+		assert.equal(hasWrapFlag(null), false);
+		assert.equal(hasWrapFlag(undefined), false);
+		assert.equal(hasWrapFlag(""), false);
+		assert.equal(hasWrapFlag("{1|2}"), false);
+		assert.equal(hasWrapFlag("wrapper"), false);
+		assert.equal(hasWrapFlag("no-wrap"), false);
 	});
 });
 
@@ -139,7 +202,7 @@ const c = 3
 
 		assert.equal(data.stepCount, 2, "one Reveal plus one code step");
 		assert.match(js, /startAt:\s*2/);
-		assert.match(js, /stepsJson:\s*"\[\[1\],\[3\]\]"/);
+		assert.match(js, /stepsJson:\s*"\[\{\\"lines\\":\[1\]/);
 	});
 
 	it("step-through code nested inside a Reveal starts after the parent reveal", async () => {
@@ -197,8 +260,108 @@ const e = 5
 		assert.ok(match, "compiled output should contain a stepsJson string");
 
 		const encoded = JSON.parse(`"${match[1]}"`);
-		assert.equal(encoded, '[[2],[4,5],"all"]');
-		assert.deepEqual(JSON.parse(encoded), [[2], [4, 5], "all"]);
+		assert.deepEqual(JSON.parse(encoded), [
+			{ lines: [2], ranges: [] },
+			{ lines: [4, 5], ranges: [] },
+			"all",
+		]);
+	});
+
+	it("splits token spans and marks dimmed pieces for character ranges", async () => {
+		const { js, data } = await compileMdx(`
+\`\`\`typescript {1:7-7|1:11-11|all}
+const a = 1
+const b = 2
+\`\`\`
+    `);
+
+		assert.equal(data.stepCount, 2);
+
+		const htmlMatch = js.match(/html:\s*"((?:\\.|[^"\\])*)"/);
+		assert.ok(htmlMatch, "compiled output should contain highlighted html");
+		const html: string = JSON.parse(`"${htmlMatch[1]}"`);
+
+		// Group 0 highlights the "a" identifier, group 1 the "1" literal.
+		assert.match(html, /data-dim-groups="0 1">const<\/span>/);
+		assert.match(html, /data-dim-groups="1">a<\/span>/);
+		assert.match(html, /data-dim-groups="0">1<\/span>/);
+		// Lines without character ranges keep plain token markup.
+		assert.doesNotMatch(html, /data-line="2"><span data-dim-groups/);
+	});
+
+	it("passes the wrap flag to the code block component", async () => {
+		const { js } = await compileMdx(`
+\`\`\`typescript wrap {1|2}
+const a = 1
+const b = 2
+\`\`\`
+    `);
+
+		assert.match(js, /wrap:\s*true/);
+	});
+
+	it("combines wrapping with line and character highlight groups", async () => {
+		const { js, data } = await compileMdx(`
+\`\`\`typescript wrap {1|2:7-12|all}
+const a = 1
+const second = 2
+\`\`\`
+    `);
+
+		assert.equal(data.stepCount, 2);
+		assert.match(js, /wrap:\s*true/);
+
+		const stepsMatch = js.match(/stepsJson:\s*"((?:\\.|[^"\\])*)"/);
+		assert.ok(stepsMatch, "compiled output should contain stepsJson");
+		assert.deepEqual(JSON.parse(JSON.parse(`"${stepsMatch[1]}"`)), [
+			{ lines: [1], ranges: [] },
+			{ lines: [], ranges: [{ line: 2, start: 7, end: 12 }] },
+			"all",
+		]);
+
+		const htmlMatch = js.match(/html:\s*"((?:\\.|[^"\\])*)"/);
+		assert.ok(htmlMatch, "compiled output should contain highlighted html");
+		const html: string = JSON.parse(`"${htmlMatch[1]}"`);
+		assert.match(html, /data-dim-groups="1">const<\/span>/);
+	});
+
+	it("omits the wrap flag for plain code fences", async () => {
+		const { js } = await compileMdx(`
+\`\`\`typescript {1|2}
+const a = 1
+const b = 2
+\`\`\`
+    `);
+
+		assert.doesNotMatch(js, /wrap:/);
+	});
+
+	it("passes the outer wrap flag to Magic Code blocks", async () => {
+		const { js } = await compileMdx(`
+\`\`\`\`md magic-code wrap
+\`\`\`ts
+const a = 1
+\`\`\`
+
+\`\`\`ts
+const a = 2
+\`\`\`
+\`\`\`\`
+    `);
+
+		assert.match(js, /HoneydeckMagicCodeBlock/);
+		assert.match(js, /wrap:\s*true/);
+	});
+
+	it("keeps token markup untouched without character ranges", async () => {
+		const { js } = await compileMdx(`
+\`\`\`typescript {1|2}
+const a = 1
+const b = 2
+\`\`\`
+    `);
+
+		assert.doesNotMatch(js, /data-dim-groups/);
 	});
 
 	it("compiles the fixture file without errors", async () => {
@@ -249,7 +412,11 @@ const sum = a + b
 		const match = js.match(/stepGroupsJson:\s*"((?:\\.|[^"\\])*)"/);
 		assert.ok(match, "compiled output should contain stepGroupsJson");
 		const encoded = JSON.parse(`"${match[1]}"`);
-		assert.equal(encoded, '[[1],[2],"all"]');
+		assert.deepEqual(JSON.parse(encoded), [
+			{ lines: [1], ranges: [] },
+			{ lines: [2], ranges: [] },
+			"all",
+		]);
 	});
 
 	it("renders one-fence Magic Code as a normal stepped code block", async () => {
@@ -265,7 +432,7 @@ const b = 2
 		assert.equal(data.stepCount, 1);
 		assert.match(js, /HoneydeckCodeBlock/);
 		assert.doesNotMatch(js, /HoneydeckMagicCodeBlock/);
-		assert.match(js, /stepsJson:\s*"\[\[1\],\[2\]\]"/);
+		assert.match(js, /stepsJson:\s*"\[\{\\"lines\\":\[1\]/);
 		assert.match(js, /startAt:\s*1/);
 	});
 

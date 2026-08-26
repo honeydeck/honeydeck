@@ -58,15 +58,29 @@ describe("base theme CSS", () => {
 		assert.match(baseCss, /animation-name:\s*honeydeck-transition-fade-exit/);
 	});
 
-	it("fades normal code line highlights from dimmed to full opacity", () => {
-		assert.match(baseCss, /honeydeck-code-line-highlight-enter/);
+	it("transitions normal code line and character dimming", () => {
+		assert.match(baseCss, /\.honeydeck-code-block \.line,/);
 		assert.match(
 			baseCss,
-			/\.honeydeck-code-block \.line\[data-highlight="1"\]/,
+			/\.honeydeck-code-block \.line > span\[data-dim-groups\]/,
 		);
-		assert.match(
-			baseCss,
-			/opacity:\s*var\(--honeydeck-code-line-dim-opacity\)/,
-		);
+		assert.match(baseCss, /transition:\s*opacity 300ms ease-out/);
+	});
+
+	it("makes transitions and animations instant during PDF render", () => {
+		assert.match(baseCss, /html\[data-honeydeck-pdf-render\] \*/);
+		assert.match(baseCss, /transition-duration:\s*0s\s*!important/);
+		assert.match(baseCss, /animation-duration:\s*0s\s*!important/);
+	});
+
+	it("does not replay a highlight keyframe animation per step", () => {
+		assert.doesNotMatch(baseCss, /honeydeck-code-line-highlight-enter/);
+		assert.doesNotMatch(baseCss, /data-highlight="1"/);
+	});
+
+	it("soft-wraps code blocks marked with the wrap flag", () => {
+		assert.match(baseCss, /\.honeydeck-code-block\.honeydeck-code-wrap pre/);
+		assert.match(baseCss, /white-space:\s*pre-wrap/);
+		assert.match(baseCss, /overflow-wrap:\s*anywhere/);
 	});
 });

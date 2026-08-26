@@ -90,7 +90,7 @@ Built-in layouts apply this via the shared `SlideFrame` wrapper. This is content
 ### Code Token
 
 ```css
-/* Opacity for non-highlighted lines during step-through (0–1) */
+/* Opacity for non-highlighted lines and characters during step-through (0–1) */
 --honeydeck-code-line-dim-opacity     /* default: 0.4 */
 ```
 

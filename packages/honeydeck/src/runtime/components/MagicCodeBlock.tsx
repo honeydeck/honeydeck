@@ -3,9 +3,15 @@ import { ShikiMagicMovePrecompiled } from "@shikijs/magic-move/react";
 import { useEffect, useMemo, useState } from "react";
 import { useEffectiveColorMode } from "../color-mode/EffectiveColorModeContext.tsx";
 import { useSlideScale } from "../deck/SlideScaleContext.tsx";
+import { isPdfRender } from "../pdf/pdfRender.ts";
 import { useTimeline } from "../timeline/TimelineContext.tsx";
 import { CodeBlock } from "./CodeBlock.tsx";
-import { parseJsonProp, type StepGroup } from "./CodeBlockShared.ts";
+import {
+	getGroupLineRanges,
+	getLineHighlightState,
+	parseJsonProp,
+	type StepGroup,
+} from "./CodeBlockShared.ts";
 
 type HoneydeckMagicCodeBlockProps = {
 	/** JSON-encoded unique build-time Shiki Magic Move token states for light mode. */
@@ -22,6 +28,8 @@ type HoneydeckMagicCodeBlockProps = {
 	startAt: number;
 	/** Magic Move animation duration in milliseconds. */
 	duration: number;
+	/** Soft-wrap long lines instead of scrolling the block horizontally. */
+	wrap?: boolean;
 };
 
 type MagicToken = KeyedTokensInfo["tokens"][number];
@@ -53,24 +61,57 @@ function withMagicCodeTokenOpacity(
 	};
 }
 
+/**
+ * Magic Move animates whole tokens, so character ranges highlight every token
+ * they overlap instead of splitting tokens apart.
+ */
+function isTokenHighlighted(
+	group: StepGroup,
+	lineNumber: number,
+	column: number,
+	length: number,
+): boolean {
+	const lineState = getLineHighlightState(group, lineNumber);
+	if (lineState === "full") return true;
+	if (lineState === "none") return false;
+
+	const tokenStart = column + 1;
+	const tokenEnd = column + length;
+	return getGroupLineRanges(group, lineNumber).some(
+		(range) => range.start <= tokenEnd && range.end >= tokenStart,
+	);
+}
+
 export function applyMagicCodeDimming(
 	step: KeyedTokensInfo,
 	group: StepGroup | undefined,
 ): KeyedTokensInfo {
 	let lineNumber = 1;
+	let column = 0;
 	return {
 		...step,
 		tokens: step.tokens.map((token) => {
 			if (token.content === "\n") {
 				lineNumber++;
+				column = 0;
 				return token;
 			}
 
-			const opacity =
-				!group || group === "all" || group.includes(lineNumber)
-					? "1"
-					: "var(--honeydeck-code-line-dim-opacity)";
-			return withMagicCodeTokenOpacity(token, opacity);
+			const tokenColumn = column;
+			column += token.content.length;
+
+			const highlighted =
+				!group ||
+				isTokenHighlighted(
+					group,
+					lineNumber,
+					tokenColumn,
+					token.content.length,
+				);
+			return withMagicCodeTokenOpacity(
+				token,
+				highlighted ? "1" : "var(--honeydeck-code-line-dim-opacity)",
+			);
 		}),
 	};
 }
@@ -82,11 +123,9 @@ function applyMagicCodeStepDimming(
 	return steps.map((step, index) => applyMagicCodeDimming(step, groups[index]));
 }
 
+/** True while this render feeds a PDF capture. @see runtime/pdf/pdfRender.ts */
 export function isPdfExportRender(): boolean {
-	if (typeof window === "undefined") return false;
-
-	const params = new URLSearchParams(window.location.search);
-	return params.has("honeydeckPdfRender");
+	return isPdfRender();
 }
 
 export function getMagicCodeTransitionOptions(
@@ -118,6 +157,7 @@ export function HoneydeckMagicCodeBlock({
 	sourcesJson,
 	startAt,
 	duration,
+	wrap,
 }: HoneydeckMagicCodeBlockProps) {
 	const { stepIndex } = useTimeline();
 	const slideScale = useSlideScale();
@@ -211,7 +251,11 @@ export function HoneydeckMagicCodeBlock({
 	if (dimmedSteps.length === 0) return null;
 
 	return (
-		<CodeBlock source={source} className="honeydeck-magic-code-block">
+		<CodeBlock
+			source={source}
+			wrap={wrap}
+			className="honeydeck-magic-code-block"
+		>
 			<ShikiMagicMovePrecompiled
 				steps={dimmedSteps}
 				step={visibleStateIndex}

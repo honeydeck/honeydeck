@@ -1,80 +1,140 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { KeyedTokensInfo } from "@shikijs/magic-move/core";
-import { parseJsonProp } from "./CodeBlockShared.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CodeBlock } from "./CodeBlock.tsx";
+import { parseJsonProp, type StepGroup } from "./CodeBlockShared.ts";
 import {
 	applyMagicCodeDimming,
 	getActiveCodeStateIndex,
 	getMagicCodeTransitionOptions,
 	isPdfExportRender,
 } from "./MagicCodeBlock.tsx";
-import { applyCodeStepDimming } from "./NormalCodeBlock.tsx";
+import {
+	buildCodeDimmingCss,
+	getActiveCodeGroupIndex,
+	toCodeScopeId,
+} from "./NormalCodeBlock.tsx";
 
-const html = [
-	"<pre><code>",
-	'<span class="line" data-line="1">one</span>',
-	'<span class="line" data-line="2">two</span>',
-	'<span class="line" data-line="3">three</span>',
-	"</code></pre>",
-].join("\n");
+/** Step group that highlights whole lines. */
+function lineGroup(...lines: number[]): StepGroup {
+	return { lines, ranges: [] };
+}
 
-const dimStyle = /style="opacity: var\(--honeydeck-code-line-dim-opacity\);"/;
+const dim = "var(--honeydeck-code-line-dim-opacity)";
 
-describe("applyCodeStepDimming", () => {
+describe("buildCodeDimmingCss", () => {
 	it("dims only non-baseline lines before the first timeline step", () => {
-		const result = applyCodeStepDimming(html, [[2], [3]], 1, 2);
+		const css = buildCodeDimmingCss(
+			"scope",
+			[lineGroup(2), lineGroup(3)],
+			1,
+			2,
+		);
 
-		assert.match(result, /data-line="1" data-dim="1"/);
-		assert.match(result, dimStyle);
-		assert.match(result, /data-line="2" data-highlight="1">two/);
-		assert.match(result, /data-line="3" data-dim="1"/);
+		assert.equal(
+			css,
+			[
+				`[data-honeydeck-code-id="scope"] .line{opacity:${dim}}`,
+				'[data-honeydeck-code-id="scope"] .line[data-line="2"]{opacity:1}',
+			].join("\n"),
+		);
 	});
 
-	it("dims every non-highlighted line for the active code step", () => {
-		const result = applyCodeStepDimming(html, [[2], [3]], 2, 2);
+	it("activates the next group once its timeline step is reached", () => {
+		const css = buildCodeDimmingCss(
+			"scope",
+			[lineGroup(2), lineGroup(3)],
+			2,
+			2,
+		);
 
-		assert.match(result, /data-line="1" data-dim="1"/);
-		assert.match(result, /data-line="2" data-dim="1"/);
-		assert.match(result, dimStyle);
-		assert.match(result, /data-line="3" data-highlight="1">three/);
+		assert.match(css, /\.line\[data-line="3"\]\{opacity:1\}/);
+		assert.doesNotMatch(css, /data-line="2"/);
 	});
 
 	it("keeps the final group active after the last code step", () => {
-		const result = applyCodeStepDimming(html, [[2], [3]], 4, 2);
-
-		assert.match(result, /data-line="1" data-dim="1"/);
-		assert.match(result, /data-line="2" data-dim="1"/);
-		assert.match(result, dimStyle);
-		assert.match(result, /data-line="3" data-highlight="1">three/);
-	});
-
-	it("clears dimming for all steps", () => {
-		const result = applyCodeStepDimming(html, [[2], "all"], 3, 2);
-
-		assert.equal(result.includes('data-dim="1"'), false);
-		assert.equal(result.includes('data-highlight="1"'), false);
-		assert.equal(result.includes("--honeydeck-code-line-dim-opacity"), false);
-	});
-
-	it("preserves existing line styles when adding and clearing dimming", () => {
-		const styledHtml =
-			'<pre><code><span class="line" data-line="1" style="display: block;">one</span><span class="line" data-line="2">two</span></code></pre>';
-		const dimmedHtml = applyCodeStepDimming(styledHtml, [[2], "all"], 1, 2);
-
-		assert.match(
-			dimmedHtml,
-			/style="display: block; opacity: var\(--honeydeck-code-line-dim-opacity\);" data-dim="1"/,
+		const css = buildCodeDimmingCss(
+			"scope",
+			[lineGroup(2), lineGroup(3)],
+			9,
+			2,
 		);
 
-		const clearedHtml = applyCodeStepDimming(dimmedHtml, [[2], "all"], 2, 2);
+		assert.match(css, /\.line\[data-line="3"\]\{opacity:1\}/);
+	});
 
-		assert.match(clearedHtml, /style="display: block;"/);
+	it("emits no rules for all-line groups and for blocks without steps", () => {
+		assert.equal(buildCodeDimmingCss("scope", [lineGroup(2), "all"], 2, 2), "");
+		assert.equal(buildCodeDimmingCss("scope", [], 0, 0), "");
+	});
+
+	it("keeps a partially highlighted line bright and dims its other characters", () => {
+		const css = buildCodeDimmingCss(
+			"scope",
+			[{ lines: [3], ranges: [{ line: 1, start: 7, end: 7 }] }, lineGroup(2)],
+			0,
+			2,
+		);
+
 		assert.equal(
-			clearedHtml.includes("--honeydeck-code-line-dim-opacity"),
-			false,
+			css,
+			[
+				`[data-honeydeck-code-id="scope"] .line{opacity:${dim}}`,
+				'[data-honeydeck-code-id="scope"] .line[data-line="1"],[data-honeydeck-code-id="scope"] .line[data-line="3"]{opacity:1}',
+				`[data-honeydeck-code-id="scope"] .line>span[data-dim-groups~="0"]{opacity:${dim}}`,
+			].join("\n"),
 		);
-		assert.equal(clearedHtml.includes('data-dim="1"'), false);
-		assert.equal(clearedHtml.includes('data-highlight="1"'), false);
+	});
+
+	it("targets the active group when dimming characters", () => {
+		const css = buildCodeDimmingCss(
+			"scope",
+			[lineGroup(1), { lines: [], ranges: [{ line: 2, start: 1, end: 3 }] }],
+			2,
+			2,
+		);
+
+		assert.match(css, /span\[data-dim-groups~="1"\]/);
+	});
+});
+
+describe("getActiveCodeGroupIndex", () => {
+	it("maps timeline steps to code highlight groups", () => {
+		assert.equal(getActiveCodeGroupIndex(3, 0, 2), 0);
+		assert.equal(getActiveCodeGroupIndex(3, 1, 2), 0);
+		assert.equal(getActiveCodeGroupIndex(3, 2, 2), 1);
+		assert.equal(getActiveCodeGroupIndex(3, 3, 2), 2);
+		assert.equal(getActiveCodeGroupIndex(3, 99, 2), 2);
+		assert.equal(getActiveCodeGroupIndex(1, 99, 2), 0);
+	});
+});
+
+describe("toCodeScopeId", () => {
+	it("makes React ids safe for attribute selectors", () => {
+		assert.equal(toCodeScopeId("\u00abr0\u00bb"), "honeydeck-code-r0");
+		assert.equal(toCodeScopeId("_R_1_"), "honeydeck-code-_R_1_");
+	});
+});
+
+describe("<CodeBlock>", () => {
+	it("marks wrapped code blocks so long lines stay inside the block", () => {
+		const html = renderToStaticMarkup(
+			// biome-ignore lint/correctness/noChildrenProp: CodeBlock requires children in its props type.
+			createElement(CodeBlock, { wrap: true, children: "code" }),
+		);
+
+		assert.match(html, /honeydeck-code-wrap/);
+	});
+
+	it("omits the wrap class by default", () => {
+		const html = renderToStaticMarkup(
+			// biome-ignore lint/correctness/noChildrenProp: CodeBlock requires children in its props type.
+			createElement(CodeBlock, { children: "code" }),
+		);
+
+		assert.doesNotMatch(html, /honeydeck-code-wrap/);
 	});
 });
 
@@ -97,7 +157,7 @@ describe("Magic Code helpers", () => {
 	});
 
 	it("dims Magic Code tokens by active line group", () => {
-		const result = applyMagicCodeDimming(tokens, [2]);
+		const result = applyMagicCodeDimming(tokens, { lines: [2], ranges: [] });
 
 		assert.equal(
 			result.tokens[0]?.htmlStyle?.["--honeydeck-magic-code-token-opacity"],
@@ -106,6 +166,35 @@ describe("Magic Code helpers", () => {
 		assert.equal(
 			result.tokens[2]?.htmlStyle?.["--honeydeck-magic-code-token-opacity"],
 			"1",
+		);
+	});
+
+	it("dims Magic Code tokens that no character range overlaps", () => {
+		const lineTokens = {
+			code: "const a = 1",
+			tokens: [
+				{ content: "const ", htmlStyle: {} },
+				{ content: "a", htmlStyle: {} },
+				{ content: " = 1", htmlStyle: {} },
+			],
+		} as KeyedTokensInfo;
+
+		const result = applyMagicCodeDimming(lineTokens, {
+			lines: [],
+			ranges: [{ line: 1, start: 7, end: 7 }],
+		});
+
+		assert.equal(
+			result.tokens[0]?.htmlStyle?.["--honeydeck-magic-code-token-opacity"],
+			"var(--honeydeck-code-line-dim-opacity)",
+		);
+		assert.equal(
+			result.tokens[1]?.htmlStyle?.["--honeydeck-magic-code-token-opacity"],
+			"1",
+		);
+		assert.equal(
+			result.tokens[2]?.htmlStyle?.["--honeydeck-magic-code-token-opacity"],
+			"var(--honeydeck-code-line-dim-opacity)",
 		);
 	});
 

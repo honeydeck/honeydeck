@@ -14,7 +14,8 @@
  *  9. Capture slide/step PNG screenshots with a bounded pool of Playwright pages.
  *       For each capture target:
  *       a. Set `location.hash` to `#/<slide>/<step>`.
- *       b. Wait for React to re-render.
+ *       b. Wait for `data-honeydeck-slide` / `data-honeydeck-step` on <html> to
+ *          report the requested state, then for fonts and two animation frames.
  *       c. Force `data-honeydeck-color-mode` on <html>.
  *       d. Capture PNG screenshot at deck-derived PDF dimensions.
  * 10. Embed all PNGs into a PDF document via pdf-lib.
@@ -22,6 +23,11 @@
  * 12. Clean up: close browser, stop server, remove temp build dir.
  *
  * ### Notes
+ * - Every capture URL carries `honeydeckPdfRender`, which makes the runtime set
+ *   `data-honeydeck-pdf-render` on <html>. In that mode Honeydeck skips slide
+ *   transitions and finishes all CSS transitions/animations instantly, so a
+ *   screenshot never shows a half-finished state and the exporter never has to
+ *   sleep for an animation.
  * - Uses `pdfSteps: final` by default → all reveals visible (step index 999
  *   is higher than any realistic step count, so all `<Reveal>` nodes show).
  *   The first URL includes `honeydeckPdfRender=final`, which tells custom
@@ -519,9 +525,9 @@ async function captureSlide(
 		await page.evaluate((hash: string) => {
 			window.location.hash = hash;
 		}, `#/${slide}/${step}`);
-		// Wait for React to finish re-rendering (opacity transition + reveals).
-		await page.waitForTimeout(500);
 	}
+
+	await waitForRenderedRoute(page, slide, step, getPageError);
 
 	// Force the color mode attribute regardless of system preference.
 	await page.evaluate((mode: string) => {
@@ -529,9 +535,7 @@ async function captureSlide(
 	}, colorMode);
 
 	await waitForPdfColorMode(page, colorMode, getPageError);
-
-	// Brief pause for any CSS color-mode transitions to settle.
-	await page.waitForTimeout(150);
+	await waitForPaintedFrame(page, getPageError);
 
 	const png = await page.screenshot({ type: "png" });
 	return Buffer.from(png);
@@ -557,7 +561,62 @@ async function prepareCapturePage(
 	}, colorMode);
 
 	await waitForPdfColorMode(page, colorMode, getPageError);
-	await page.waitForTimeout(150);
+	await waitForPaintedFrame(page, getPageError);
+}
+
+/**
+ * Wait until the deck reports the requested slide/step on `<html>`.
+ *
+ * The runtime writes `data-honeydeck-slide` / `data-honeydeck-step` after React
+ * commits that state, so this replaces sleeping and hoping.
+ */
+async function waitForRenderedRoute(
+	page: Page,
+	slide: number,
+	step: number,
+	getPageError: () => Error | null,
+): Promise<void> {
+	await waitForBrowserWork(
+		page.waitForFunction(
+			([expectedSlide, expectedStep]: [string, string]) => {
+				const root = document.documentElement;
+				return (
+					root.getAttribute("data-honeydeck-slide") === expectedSlide &&
+					root.getAttribute("data-honeydeck-step") === expectedStep
+				);
+			},
+			[String(slide), String(step)] as [string, string],
+			{ timeout: 10_000 },
+		),
+		getPageError,
+		10_000,
+		async () =>
+			new Error(`Timed out waiting for slide ${slide} step ${step} to render.`),
+	);
+}
+
+/**
+ * Wait for web fonts and two animation frames so the requested state is painted.
+ *
+ * PDF render mode makes transitions and animations instant, so no additional
+ * settle time is needed beyond letting the browser paint.
+ */
+async function waitForPaintedFrame(
+	page: Page,
+	getPageError: () => Error | null,
+): Promise<void> {
+	await waitForBrowserWork(
+		page.evaluate(async () => {
+			if (document.fonts?.ready) await document.fonts.ready;
+			await new Promise<void>((resolve) => {
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+			});
+		}),
+		getPageError,
+		10_000,
+		async () =>
+			new Error("Timed out waiting for the slide to finish painting."),
+	);
 }
 
 async function waitForPdfColorMode(

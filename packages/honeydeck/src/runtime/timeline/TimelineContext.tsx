@@ -13,6 +13,7 @@
  */
 
 import { createContext, type ReactNode, useContext } from "react";
+import { isPdfFinalRender as isPdfFinalRender_ } from "../pdf/pdfRender.ts";
 
 // ---------------------------------------------------------------------------
 // Context value shape
@@ -67,13 +68,6 @@ export type TimelineProviderProps = {
 	children?: ReactNode;
 };
 
-function readPdfFinalRenderFromLocation(): boolean {
-	if (typeof window === "undefined") return false;
-
-	const params = new URLSearchParams(window.location.search);
-	return params.get("honeydeckPdfRender") === "final";
-}
-
 /**
  * Wrap a slide component in `<TimelineProvider>` to make the timeline state
  * available to all nested `<Reveal>`, `<RevealGroup>`, and code block
@@ -84,7 +78,7 @@ export function TimelineProvider({
 	stepCount,
 	showFutureSteps = false,
 	futureStepOpacity = 0.28,
-	isPdfFinalRender = readPdfFinalRenderFromLocation(),
+	isPdfFinalRender = isPdfFinalRender_(),
 	children,
 }: TimelineProviderProps) {
 	return (

@@ -57,7 +57,54 @@ Syntax:
 - `{2-3|5|all}` — start with lines 2-3 active, then step to line 5, then all
 - `|` separates code highlight groups; every group after the first adds one timeline step
 
+### Line Wrapping
+
+A fence can carry the bare `wrap` flag to keep long lines inside the block.
+
+````mdx
+```ts wrap
+const message = `a very long single line that would otherwise scroll out of the slide`
+```
+````
+
+Behavior:
+
+- Without `wrap`, long lines keep the code block at its container width and scroll horizontally
+- With `wrap`, long lines soft-wrap so the whole line stays visible inside the block, and long unbroken strings break as needed
+- `wrap` is a metadata token outside the `{…}` group block; it is recognized in any position, including directly against the group block (`` ```ts wrap{1|2} ``)
+- `wrap` combines with line highlighting and character ranges: highlighted lines stay bright across every visual row they wrap onto, and a highlighted character range keeps its dimmed neighbours on both sides of a wrap boundary
+- `wrap` on a Magic Code outer fence wraps every code state of that block; `wrap` on inner fences is ignored
+- Wrapping does not change highlighting, timeline steps, or the copied source text
+
+### Character Range Syntax
+
+A group entry can restrict the highlight to part of a line with `<line>:<from>-<to>`.
+
+````mdx
+```ts {1:7-13|2:7-13|all}
+const greeting = "hi"
+const audience = "deck"
+```
+````
+
+Syntax:
+
+- `{2:5-10}` — highlight characters 5 through 10 on line 2
+- `{2:5}` — highlight only character 5 on line 2
+- `{1,2:5-10}` — full line 1 plus characters 5 through 10 on line 2
+- `{3:1-4,3:9-12}` — two character ranges on line 3
+- Character positions are 1-based and inclusive, counted in the raw source line including leading whitespace
+- Character ranges combine freely with full lines, line ranges, `all`, and `|` groups
+- Character ranges attach to a single line number; `2-3:5-10` is not supported
+- Malformed line or character specs are ignored
+
 ### Behavior
+
+- Full-line highlighting is the default; a group entry without `:` highlights the whole line
+- A line that a group highlights only through character ranges keeps full brightness, and the characters outside those ranges on that line are dimmed
+- A line listed as a full line stays fully highlighted even when the same group also lists character ranges for it
+- Character ranges that reach past the end of a line dim the remaining characters of that line only
+- In Magic Code blocks, character ranges highlight every syntax token that overlaps the range
 
 - Stepped code blocks show the first metadata group immediately, including at slide step 0 when the block is visible
 - Each later code group adds one timeline step
@@ -65,6 +112,7 @@ Syntax:
 - Each active code group highlights only the specified lines (non-cumulative)
 - Non-highlighted lines are dimmed (`--honeydeck-code-line-dim-opacity`)
 - Dimming is applied by Honeydeck runtime markup/styles independently of Tailwind utility generation
+- Changing steps fades lines and characters between dimmed and full opacity in both directions, without re-rendering the highlighted code
 - Code steps participate in the same slide timeline as `Reveal`, `Fade`, `RevealGroup`, and `FadeGroup` components
 - `RevealWith` and `FadeWith` never add timeline steps; they only watch existing steps through `target`
 - `RevealWith`, `FadeWith`, `Fade`, and `FadeGroup` targets reject nested timeline producers
@@ -109,6 +157,7 @@ Rules:
 - `magic-code` is Honeydeck's canonical syntax. `magic-move` is a silent compatibility alias for Slidev migration.
 - Documentation and generated examples use `magic-code`.
 - The only supported block option is `{duration:<number>}` in milliseconds.
+- The only supported block flag is `wrap`, which soft-wraps long lines in every code state of the block.
 - Duration resolution is block option, then deck-level `magicCodeDuration`, then Honeydeck default `800`.
 - Slide-level frontmatter does not configure Magic Code.
 - Unknown outer extras/options are ignored. An explicit invalid `duration` is a compile error.
@@ -116,7 +165,7 @@ Rules:
 - Zero inner code fences render nothing and add no timeline steps.
 - One inner code fence renders one code state with normal Honeydeck code highlighting/step behavior.
 - Two or more inner code fences render one animated code block backed by build-time precompiled Shiki Magic Move token data for Honeydeck's built-in light and dark syntax themes.
-- Inner code fences keep normal Honeydeck code fence behavior, including language selection and line-highlight metadata.
+- Inner code fences keep normal Honeydeck code fence behavior, including language selection and line-highlight metadata. Character ranges highlight every syntax token they overlap, because Magic Move animates whole tokens.
 - Inner code fences may use different languages, though animations are expected to look best when states use the same language.
 - Magic Code uses the same visual treatment and copy affordance as normal Honeydeck code blocks.
 - Copying copies the currently visible code text. Highlight-only steps copy the same code text; morph steps copy the active state's code text.
@@ -152,8 +201,8 @@ Timeline:
 
 ### Visual Style
 
-- Highlighted lines: normal brightness
-- Non-highlighted lines: dimmed (reduced opacity)
+- Highlighted lines and characters: normal brightness
+- Non-highlighted lines and characters: dimmed (reduced opacity)
 - No background stripe
 - Magic Code uses the same code block surface, syntax colors, typography, light/dark behavior, and copy button as normal code blocks
 - Honeydeck ships the Shiki Magic Move transition CSS through its base theme CSS; deck authors do not import Magic Move CSS manually
@@ -161,4 +210,4 @@ Timeline:
 
 ### Theme
 
-Code highlighting colors come from Honeydeck's built-in light/dark syntax themes, not from Honeydeck CSS tokens. Honeydeck does not expose syntax theme configuration. The `--honeydeck-code-line-dim-opacity` token controls dimming of non-highlighted lines.
+Code highlighting colors come from Honeydeck's built-in light/dark syntax themes, not from Honeydeck CSS tokens. Honeydeck does not expose syntax theme configuration. The `--honeydeck-code-line-dim-opacity` token controls dimming of non-highlighted lines and characters.

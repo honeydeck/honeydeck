@@ -73,6 +73,30 @@ When `pdfSteps: final` (default):
 In `pdfSteps: all`, `isPdfFinalRender` stays false because each step is captured
 with the same timeline state the browser presentation would use.
 
+## Motion During Capture
+
+Every capture URL carries `?honeydeckPdfRender=final` or `?honeydeckPdfRender=step`, and the runtime puts that mode on `<html>` as `data-honeydeck-pdf-render`. In that mode:
+
+- Slide transitions are skipped, including `magic` transitions.
+- CSS transitions and animations finish instantly, so code highlight dimming, reveals, and custom CSS are captured settled.
+- Magic Code renders the requested state with Magic Move animation disabled.
+
+Each page waits for the runtime to report the requested state through `data-honeydeck-slide` and `data-honeydeck-step` on `<html>`, then for web fonts and one painted frame. Nothing waits out an animation duration, so exports stay fast and never catch a half-finished state.
+
+You can target the same attribute from deck CSS for print-specific tweaks:
+
+```css
+html[data-honeydeck-pdf-render] .my-live-only-badge {
+	display: none;
+}
+```
+
+To see that state without exporting, add the query parameter while running `honeydeck dev`:
+
+```txt
+http://localhost:4200/?honeydeckPdfRender=final#/1/0
+```
+
 ## Aspect Ratio
 
 PDF pages follow the deck's `aspectRatio`. Width stays fixed at 1920 and height is derived from the ratio:

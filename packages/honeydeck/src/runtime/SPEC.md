@@ -11,6 +11,7 @@ The runtime is organized into feature folders. Each folder owns its own `SPEC.md
 | Navigation | [`navigation/SPEC.md`](navigation/SPEC.md) | Hash routing, URL state, keyboard shortcuts, input ownership |
 | Timeline | [`timeline/SPEC.md`](timeline/SPEC.md) | Per-slide timeline, steps, reveal/fade/code step semantics |
 | Color mode | [`color-mode/SPEC.md`](color-mode/SPEC.md) | Effective color mode resolution and document attribute |
+| PDF render mode | [`pdf/SPEC.md`](pdf/SPEC.md) | PDF capture detection, document attributes, instant motion |
 | Presentation | [`presentation/SPEC.md`](presentation/SPEC.md) | Presenter mode, sync, Presentation API casting |
 | Overview | [`overview/SPEC.md`](overview/SPEC.md) | Overview mode and thumbnail grid |
 | Reference | [`reference/SPEC.md`](reference/SPEC.md) | Built-in theme/layout/component reference pages |

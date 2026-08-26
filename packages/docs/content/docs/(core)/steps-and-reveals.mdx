@@ -229,11 +229,48 @@ console.log(c)
 - Index starts at 1.
 - The first group is the baseline highlight and adds 0 timeline steps; every later group adds 1 timeline step.
 
+### Wrapping Long Lines
+
+Add the `wrap` flag to a fence to keep long lines inside the code block:
+
+````mdx
+```ts wrap
+const message = `a very long single line that would otherwise scroll out of the slide`
+```
+````
+
+- Without `wrap`, long lines scroll horizontally inside the block.
+- With `wrap`, lines soft-wrap and long unbroken strings break so everything stays visible.
+- `wrap` sits outside the `{…}` group block and is recognized in any position: `` ```ts wrap {1|2} `` and `` ```ts {1|2} wrap `` both work.
+- Wrapping and highlighting work together. A highlighted line stays bright across every visual row it wraps onto, and a highlighted character range keeps working across a wrap boundary: `` ```ts wrap {1|1:16-95|all} ``.
+- On a Magic Code block, put `wrap` on the outer fence: `` ````md magic-code wrap ``. It applies to every code state.
+
+### Highlighting Part of a Line
+
+Write `line:from-to` to highlight only some characters of a line:
+
+````mdx
+```ts {1:7-11|2:7-11|1:15-18,2:15-17|all}
+const width = 1280
+const scale = 0.8
+```
+````
+
+- `{2:5-10}` — characters 5 through 10 on line 2.
+- `{2:5}` — only character 5 on line 2.
+- `{1,2:5-10}` — full line 1 plus characters 5 through 10 on line 2.
+- `{3:1-4,3:9-12}` — two ranges on line 3.
+- Character positions are 1-based and inclusive, counted from the start of the source line including indentation.
+- A character range belongs to one line number. Ranges across line ranges, such as `2-3:5-10`, are not supported.
+- Magic Code blocks accept the same syntax, and highlight every syntax token the range touches.
+
 ### Code Step Behavior
 
 - **Baseline:** The first metadata group is active immediately, including at slide step 0 when the block is visible.
 - **Non-cumulative:** Only the lines specified for the active group are highlighted; previous highlights don't persist.
 - **Dim approach:** Non-highlighted lines are dimmed (controlled by `--honeydeck-code-line-dim-opacity: 0.4`).
+- **Smooth steps:** Stepping forward or backward fades the affected lines and characters between dimmed and full opacity; the code itself is never re-rendered.
+- **Whole lines by default:** A group entry without `:` highlights the full line. With a character range, the line keeps full brightness and its other characters dim.
 - **Shiki at build time:** No runtime JS cost for syntax highlighting.
 
 ## Magic Code

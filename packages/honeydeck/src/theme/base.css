@@ -522,22 +522,25 @@
 	color: var(--honeydeck-primary-foreground);
 }
 
-@keyframes honeydeck-code-line-highlight-enter {
-	from {
-		opacity: var(--honeydeck-code-line-dim-opacity);
-	}
-
-	to {
-		opacity: 1;
-	}
+/* Step dimming is driven by a per-block stylesheet, so line elements keep
+   their identity between steps and these transitions can run. */
+.honeydeck-code-block .line,
+.honeydeck-code-block .line > span[data-dim-groups] {
+	transition: opacity 300ms ease-out;
 }
 
-.honeydeck-code-block .line {
-	transition: opacity 150ms ease-in;
+/* ── Soft-wrapped code blocks (fence `wrap` flag) ────────────────────────── */
+
+.honeydeck-code-block.honeydeck-code-wrap pre,
+.honeydeck-code-block.honeydeck-code-wrap .shiki-magic-move-container {
+	overflow-x: hidden;
 }
 
-.honeydeck-code-block .line[data-highlight="1"] {
-	animation: honeydeck-code-line-highlight-enter 300ms ease-out both;
+.honeydeck-code-block.honeydeck-code-wrap pre,
+.honeydeck-code-block.honeydeck-code-wrap pre code,
+.honeydeck-code-block.honeydeck-code-wrap .shiki-magic-move-container {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 /* ── Plain code fallback (no shiki, unsupported lang) ────────────────────── */
@@ -650,6 +653,24 @@
 		animation: none;
 	}
 }
+
+/* ── PDF render mode ─────────────────────────────────────────────────────────
+   `honeydeck pdf` loads the deck with `?honeydeckPdfRender=…`, which puts
+   `data-honeydeck-pdf-render` on <html>. Every transition and animation
+   finishes instantly there, so a capture always shows the settled state.     */
+
+/* biome-ignore-start lint/complexity/noImportantStyles: capture must override deck, utility, and inline motion styles. */
+html[data-honeydeck-pdf-render] *,
+html[data-honeydeck-pdf-render] *::before,
+html[data-honeydeck-pdf-render] *::after {
+	transition-duration: 0s !important;
+	transition-delay: 0s !important;
+	animation-duration: 0s !important;
+	animation-delay: 0s !important;
+	animation-iteration-count: 1 !important;
+	scroll-behavior: auto !important;
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: end of PDF capture overrides. */
 
 /* ── Documentation Markdown typography ──────────────────────────────────────
    Rendered README/docs pages use plain MDX elements. Keep their typography

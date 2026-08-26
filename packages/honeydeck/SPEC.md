@@ -32,7 +32,7 @@ The Honeydeck specification is distributed:
 | Build setup | Honeydeck-managed dev/build setup; no user `vite.config.ts` required | [`src/runtime/SPEC.md`](src/runtime/SPEC.md), [`src/vite-plugin/SPEC.md`](src/vite-plugin/SPEC.md) |
 | Styling | Explicit CSS imports, Tailwind-compatible utilities, and CSS custom properties | [`src/theme/SPEC.md`](src/theme/SPEC.md) |
 | Markdown | MDX with GitHub-flavored Markdown tables; reader-facing docs are authored in `packages/docs/content/docs` and exported into package-local `docs/*.md` files during npm packaging | [`src/vite-plugin/SPEC.md`](src/vite-plugin/SPEC.md), [`src/remark/SPEC.md`](src/remark/SPEC.md) |
-| PDF | Rasterized slide pages matching browser rendering | [`src/cli/SPEC.md`](src/cli/SPEC.md) |
+| PDF | Rasterized slide pages matching browser rendering | [`src/cli/SPEC.md`](src/cli/SPEC.md), [`src/runtime/pdf/SPEC.md`](src/runtime/pdf/SPEC.md) |
 | Syntax highlighting | Built-in code highlighting, runtime step dimming, and Magic Code transitions | [`src/remark/SPEC.md`](src/remark/SPEC.md) |
 | Icons | `lucide-react` suffixed `...Icon` component imports | [`src/SPEC.md`](src/SPEC.md) |
 | Public imports | Explicit import subpaths for components, layouts, themes, and types | [`src/SPEC.md`](src/SPEC.md) |
@@ -62,6 +62,7 @@ The Honeydeck specification is distributed:
 | Navigation | [`src/runtime/navigation/SPEC.md`](src/runtime/navigation/SPEC.md) | hash routing, URL state, keyboard shortcuts, input ownership |
 | Timeline | [`src/runtime/timeline/SPEC.md`](src/runtime/timeline/SPEC.md) | per-slide timeline, steps, reveal/fade/code step semantics |
 | Color mode | [`src/runtime/color-mode/SPEC.md`](src/runtime/color-mode/SPEC.md) | effective color mode resolution and document attribute |
+| PDF render mode | [`src/runtime/pdf/SPEC.md`](src/runtime/pdf/SPEC.md) | PDF capture detection, document attributes, instant motion |
 | Presentation | [`src/runtime/presentation/SPEC.md`](src/runtime/presentation/SPEC.md) | presenter mode, sync, Presentation API casting |
 | Overview | [`src/runtime/overview/SPEC.md`](src/runtime/overview/SPEC.md) | overview mode and thumbnail grid |
 | Reference | [`src/runtime/reference/SPEC.md`](src/runtime/reference/SPEC.md) | built-in theme/layout/component reference pages |

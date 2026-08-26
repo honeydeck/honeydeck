@@ -12,7 +12,9 @@
  *    b. Highlights the code with dual themes (github-light + github-dark) using
  *       CSS custom properties (`defaultColor: false`). Each `.line` span gets a
  *       `data-line` attribute for runtime dimming.
- *    c. Parses the fence meta string (`{2|4-5|all}`) into step groups.
+ *    c. Parses the fence meta string (`{2|4-5|6:3-9|all}`) into step groups,
+ *       splitting token spans for character-range groups so the runtime can dim
+ *       parts of a line.
  *    d. Replaces the code node with a `mdxJsxFlowElement` for `<HoneydeckCodeBlock>`
  *       carrying three props: `html` (highlighted HTML string), `stepsJson`
  *       (JSON-encoded step groups), and `startAt` (1-based timeline step where
@@ -28,9 +30,13 @@
  * `src/theme/base.css` activates the correct variable set based on the
  * `[data-honeydeck-color-mode]` attribute set by the Deck component.
  *
+ * ### Fence flags
+ * - `wrap` — soft-wrap long lines so the block stays inside its container
+ *
  * ### Step meta syntax
  * - `{2}` — highlight line 2 immediately; consumes no timeline steps
  * - `{2|4-5|all}` — three step groups; first group is baseline, then later groups activate at `startAt`, `startAt+1`
+ * - `{2:5-10}` — highlight only characters 5–10 of line 2 (1-based, inclusive)
  *
  * @see HoneydeckCodeBlock in `src/runtime/components/NormalCodeBlock.tsx`
  * @see HoneydeckMagicCodeBlock in `src/runtime/components/MagicCodeBlock.tsx`
@@ -47,11 +53,16 @@ import type {
 	MdxJsxFlowElement,
 } from "mdast-util-mdx-jsx";
 import type { MdxjsEsm } from "mdast-util-mdxjs-esm";
-import { getSingletonHighlighter } from "shiki";
+import { getSingletonHighlighter, type ShikiTransformer } from "shiki";
 import type { Plugin } from "unified";
 import { visit } from "unist-util-visit";
 import {
+	createCharHighlightTransformer,
+	hasCharHighlights,
+} from "./code-char-highlight.ts";
+import {
 	codeFenceGroups,
+	hasWrapFlag,
 	isMagicCodeFence,
 	type ParsedCodeFence,
 	parseInnerCodeFences,
@@ -60,7 +71,7 @@ import {
 	type StepGroup,
 } from "./code-utils.ts";
 
-export type { StepGroup } from "./code-utils.ts";
+export type { CodeCharRange, StepGroup } from "./code-utils.ts";
 export { parseStepMeta } from "./code-utils.ts";
 
 // ---------------------------------------------------------------------------
@@ -126,6 +137,11 @@ async function loadLang(
 /** Build a string-valued JSX attribute (prop="value"). */
 function makeStringAttr(name: string, value: string): MdxJsxAttribute {
 	return { type: "mdxJsxAttribute", name, value };
+}
+
+/** Build a valueless JSX attribute (prop), which compiles to `prop={true}`. */
+function makeBooleanAttr(name: string): MdxJsxAttribute {
+	return { type: "mdxJsxAttribute", name, value: null };
 }
 
 /** Build a numeric JSX attribute (prop={N}). */
@@ -216,22 +232,28 @@ async function codeToHighlightedHtml(
 	highlighter: Awaited<ReturnType<typeof getSingletonHighlighter>>,
 	value: string,
 	rawLang: string,
+	steps: StepGroup[],
 ): Promise<string> {
 	const lang = await loadLang(highlighter, rawLang);
+	const transformers: ShikiTransformer[] = [
+		{
+			name: "honeydeck:line-index",
+			line(lineNode, lineNumber) {
+				if (!lineNode.properties) lineNode.properties = {};
+				lineNode.properties["data-line"] = lineNumber;
+			},
+		},
+	];
+	if (hasCharHighlights(steps)) {
+		transformers.push(createCharHighlightTransformer(steps));
+	}
 
 	try {
 		return highlighter.codeToHtml(value, {
 			lang,
 			themes: { light: "github-light", dark: "github-dark" },
 			defaultColor: false,
-			transformers: [
-				{
-					line(lineNode, lineNumber) {
-						if (!lineNode.properties) lineNode.properties = {};
-						lineNode.properties["data-line"] = lineNumber;
-					},
-				},
-			],
+			transformers,
 		});
 	} catch {
 		const escaped = value
@@ -343,6 +365,7 @@ function makeCodeBlockNode(
 	steps: StepGroup[],
 	startAt: number,
 	source: string,
+	wrap: boolean,
 ): MdxJsxFlowElement {
 	return {
 		type: "mdxJsxFlowElement",
@@ -352,6 +375,7 @@ function makeCodeBlockNode(
 			makeStringAttr("stepsJson", JSON.stringify(steps)),
 			makeNumericAttr("startAt", startAt),
 			makeStringAttr("source", source),
+			...(wrap ? [makeBooleanAttr("wrap")] : []),
 		],
 		children: [],
 	};
@@ -362,6 +386,7 @@ function makeMagicCodeNode(
 	stateGroups: StepGroup[],
 	startAt: number,
 	duration: number,
+	wrap: boolean,
 ): MdxJsxFlowElement {
 	return {
 		type: "mdxJsxFlowElement",
@@ -383,6 +408,7 @@ function makeMagicCodeNode(
 			makeStringAttr("sourcesJson", JSON.stringify(payload.sources)),
 			makeNumericAttr("startAt", startAt),
 			makeNumericAttr("duration", duration),
+			...(wrap ? [makeBooleanAttr("wrap")] : []),
 		],
 		children: [],
 	};
@@ -441,6 +467,9 @@ export const remarkShikiCodeBlocks: Plugin<
 				((node.data as Record<string, unknown> | undefined)
 					?.honeydeckStartAt as number) ?? 0;
 
+			// A bare `wrap` flag on the fence softly wraps long lines.
+			const wrap = hasWrapFlag(node.meta);
+
 			if (isMagicCodeFence(node)) {
 				const fences = parseInnerCodeFences(node.value);
 				const duration = parseMagicCodeDuration(
@@ -457,20 +486,17 @@ export const remarkShikiCodeBlocks: Plugin<
 				if (fences.length === 1) {
 					const [fence] = fences;
 					if (!fence) continue;
+					const fenceSteps = parseStepMeta(fence.meta);
 					const html = await codeToHighlightedHtml(
 						highlighter,
 						fence.value,
 						fence.lang,
+						fenceSteps,
 					);
 					parent.children.splice(
 						currentIndex,
 						1,
-						makeCodeBlockNode(
-							html,
-							parseStepMeta(fence.meta),
-							startAt,
-							fence.value,
-						),
+						makeCodeBlockNode(html, fenceSteps, startAt, fence.value, wrap),
 					);
 					didTransformCodeBlock = true;
 					continue;
@@ -489,6 +515,7 @@ export const remarkShikiCodeBlocks: Plugin<
 						states.map((state) => state.group),
 						startAt,
 						duration.duration,
+						wrap,
 					),
 				);
 				didTransformMagicCode = true;
@@ -496,15 +523,17 @@ export const remarkShikiCodeBlocks: Plugin<
 			}
 
 			const rawLang = node.lang ?? "text";
+			const steps = parseStepMeta(node.meta);
 			const html = await codeToHighlightedHtml(
 				highlighter,
 				node.value,
 				rawLang,
+				steps,
 			);
 			parent.children.splice(
 				currentIndex,
 				1,
-				makeCodeBlockNode(html, parseStepMeta(node.meta), startAt, node.value),
+				makeCodeBlockNode(html, steps, startAt, node.value, wrap),
 			);
 			didTransformCodeBlock = true;
 		}
