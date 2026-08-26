@@ -16,7 +16,8 @@
 - The package-local layout map exposes only layouts used by the deck plus the built-in `Default` layout for the runtime layouts reference page.
 - Every package-local custom layout exported by the layout map provides a static `demo` export so it appears with a live preview on the layouts reference page.
 - Custom layouts that render inline SVG definitions use per-instance IDs so repeated layout instances on different slides do not collide in the shared document.
-- `WelcomeCover` renders the Grainient WebGL background edge-to-edge inside the slide canvas, including when Honeydeck scales the slide with CSS transforms for audience, preview, or export views.
+- `WelcomeCover` renders the Grainient WebGL background edge-to-edge inside the slide canvas, including when Honeydeck scales the slide for audience, preview, overview, or export views. The layout sizes the background from the slide box and needs no scale-aware wrapper.
+- The Grainient component sizes its canvas from the container's layout size, so the drawing buffer matches the logical slide size in every view and the gradient composition stays identical across audience, preview, overview, and PDF renders. The canvas keeps CSS sizing at `100%` so the container owns its box.
 
 ## Scripts
 

@@ -1,12 +1,9 @@
-import { useHoneydeck, useSlideScale } from "@honeydeck/honeydeck";
 import type { LayoutDemo, LayoutProps } from "@honeydeck/honeydeck/types";
 import { useEffect, useState } from "react";
 // @ts-expect-error no types for JSX component
 import Grainient from "../src/components/Grainient";
 
 export default function WelcomeCover({ title, children }: LayoutProps) {
-	const { slideWidth, slideHeight } = useHoneydeck();
-	const slideScale = useSlideScale();
 	const [primary, setPrimary] = useState<string>("");
 	const [accent, setAccent] = useState<string>("");
 	const [surface, setSurface] = useState<string>("");
@@ -24,17 +21,7 @@ export default function WelcomeCover({ title, children }: LayoutProps) {
 
 	return (
 		<div className="relative grid h-full w-full overflow-hidden bg-black">
-			{/* Grainient measures with getBoundingClientRect(), which includes
-			    Honeydeck's CSS slide scale. The inverse-sized wrapper makes that
-			    measurement resolve to the logical slide size and avoids double-scaling
-			    the canvas. */}
-			<div
-				className="absolute left-0 top-0"
-				style={{
-					width: slideWidth / slideScale,
-					height: slideHeight / slideScale,
-				}}
-			>
+			<div className="absolute inset-0">
 				<Grainient
 					color1={accent} // accent
 					color2={primary} // Primary
