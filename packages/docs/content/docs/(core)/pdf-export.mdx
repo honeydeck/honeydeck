@@ -91,6 +91,12 @@ html[data-honeydeck-pdf-render] .my-live-only-badge {
 }
 ```
 
+To see that state without exporting, add the query parameter while running `honeydeck dev`:
+
+```txt
+http://localhost:4200/?honeydeckPdfRender=final#/1/0
+```
+
 ## Aspect Ratio
 
 PDF pages follow the deck's `aspectRatio`. Width stays fixed at 1920 and height is derived from the ratio:

@@ -87,6 +87,7 @@ Behavior:
 - HMR enabled for MDX/components/styles
 - Does not auto-open browser unless `--open` flag is used
 - Serves the Honeydeck app shell HTML with `Cache-Control: no-cache` so browsers always request the current shell instead of replaying a cached one
+- Serves the app shell for the root request with or without a query string, so `?honeydeckPdfRender=final` and `?honeydeckPdfRender=step` can be previewed against the dev server; all other paths are left to Vite
 - `--force` (alias `-f`) removes the Vite cache directory for the deck root before start-up and forces dependency pre-bundling, which recovers from a stale or mixed-generation dependency cache
 - `--force` prints the removed cache directory so it is clear what was cleaned
 

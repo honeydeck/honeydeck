@@ -158,10 +158,22 @@ export function parseDevArgs(args: string[]): DevOptions {
  *  1. `config` hook: broadens `server.fs.allow` so symlinked package source can
  *     be served when Honeydeck is developed from a workspace.
  *  2. `configureServer` hook: registers a connect middleware that intercepts
- *     GET / (and /index.html), reads the HTML template, injects the package
- *     app-shell entry, and lets Vite's `transformIndexHtml` pipeline apply any
- *     further HTML transforms (e.g. inject the HMR client).
+ *     GET / (and /index.html), with or without a query string, reads the HTML
+ *     template, injects the package app-shell entry, and lets Vite's
+ *     `transformIndexHtml` pipeline apply any further HTML transforms (e.g.
+ *     inject the HMR client).
  */
+/**
+ * True for the app-shell HTML request.
+ *
+ * Query strings are ignored so URLs like `/?honeydeckPdfRender=final` still get
+ * the app shell, which is how PDF render mode is previewed against `dev`.
+ */
+export function isAppShellRequest(requestUrl: string | undefined): boolean {
+	const [path = "/"] = (requestUrl ?? "/").split("?");
+	return path === "/" || path === "/index.html";
+}
+
 export function appShellPlugin(projectRoot: string): Plugin {
 	return {
 		name: "honeydeck:app-shell",
@@ -185,7 +197,7 @@ export function appShellPlugin(projectRoot: string): Plugin {
 				const url = req.url ?? "/";
 
 				// Only handle the root HTML request; let everything else pass through.
-				if (url !== "/" && url !== "/index.html") {
+				if (!isAppShellRequest(url)) {
 					next();
 					return;
 				}

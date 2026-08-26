@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, it } from "node:test";
 import type { Connect, ViteDevServer } from "vite";
-import { appShellPlugin } from "./dev.ts";
+import { appShellPlugin, isAppShellRequest } from "./dev.ts";
 
 type FakeResponse = {
 	headers: Record<string, string>;
@@ -73,11 +73,39 @@ describe("app shell middleware", () => {
 		assert.ok(response.body?.includes("<html"));
 	});
 
+	it("serves the app shell for root requests with a query string", async () => {
+		const { response, nextCalls } = await requestAppShell(
+			"/?honeydeckPdfRender=final",
+		);
+
+		assert.equal(nextCalls, 0);
+		assert.ok(response.body?.includes("<html"));
+	});
+
 	it("passes non-root requests through untouched", async () => {
 		const { response, nextCalls } = await requestAppShell("/slides/1");
 
 		assert.equal(nextCalls, 1);
 		assert.deepEqual(response.headers, {});
 		assert.equal(response.body, null);
+	});
+});
+
+describe("isAppShellRequest", () => {
+	it("matches the root HTML request with and without a query", () => {
+		assert.equal(isAppShellRequest("/"), true);
+		assert.equal(isAppShellRequest("/index.html"), true);
+		assert.equal(isAppShellRequest("/?honeydeckPdfRender=final"), true);
+		assert.equal(
+			isAppShellRequest("/index.html?honeydeckPdfRender=step"),
+			true,
+		);
+		assert.equal(isAppShellRequest(undefined), true);
+	});
+
+	it("leaves other requests to Vite", () => {
+		assert.equal(isAppShellRequest("/slides/1"), false);
+		assert.equal(isAppShellRequest("/assets/app.js?v=1"), false);
+		assert.equal(isAppShellRequest("/index.html.map"), false);
 	});
 });
