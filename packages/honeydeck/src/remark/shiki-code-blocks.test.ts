@@ -111,6 +111,8 @@ describe("hasWrapFlag", () => {
 		assert.equal(hasWrapFlag("wrap {1|2}"), true);
 		assert.equal(hasWrapFlag("{1|2} wrap"), true);
 		assert.equal(hasWrapFlag("magic-code wrap {duration:300}"), true);
+		assert.equal(hasWrapFlag("wrap{1|2}"), true);
+		assert.equal(hasWrapFlag("{1|2}wrap"), true);
 	});
 
 	it("ignores missing or lookalike tokens", () => {
@@ -296,6 +298,31 @@ const b = 2
     `);
 
 		assert.match(js, /wrap:\s*true/);
+	});
+
+	it("combines wrapping with line and character highlight groups", async () => {
+		const { js, data } = await compileMdx(`
+\`\`\`typescript wrap {1|2:7-12|all}
+const a = 1
+const second = 2
+\`\`\`
+    `);
+
+		assert.equal(data.stepCount, 2);
+		assert.match(js, /wrap:\s*true/);
+
+		const stepsMatch = js.match(/stepsJson:\s*"((?:\\.|[^"\\])*)"/);
+		assert.ok(stepsMatch, "compiled output should contain stepsJson");
+		assert.deepEqual(JSON.parse(JSON.parse(`"${stepsMatch[1]}"`)), [
+			{ lines: [1], ranges: [] },
+			{ lines: [], ranges: [{ line: 2, start: 7, end: 12 }] },
+			"all",
+		]);
+
+		const htmlMatch = js.match(/html:\s*"((?:\\.|[^"\\])*)"/);
+		assert.ok(htmlMatch, "compiled output should contain highlighted html");
+		const html: string = JSON.parse(`"${htmlMatch[1]}"`);
+		assert.match(html, /data-dim-groups="1">const<\/span>/);
 	});
 
 	it("omits the wrap flag for plain code fences", async () => {

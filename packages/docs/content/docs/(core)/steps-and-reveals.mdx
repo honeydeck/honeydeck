@@ -241,7 +241,8 @@ const message = `a very long single line that would otherwise scroll out of the 
 
 - Without `wrap`, long lines scroll horizontally inside the block.
 - With `wrap`, lines soft-wrap and long unbroken strings break so everything stays visible.
-- `wrap` is a standalone token and combines with highlight groups in any order: `` ```ts wrap {1|2} ``.
+- `wrap` sits outside the `{…}` group block and is recognized in any position: `` ```ts wrap {1|2} `` and `` ```ts {1|2} wrap `` both work.
+- Wrapping and highlighting work together. A highlighted line stays bright across every visual row it wraps onto, and a highlighted character range keeps working across a wrap boundary: `` ```ts wrap {1|1:16-95|all} ``.
 - On a Magic Code block, put `wrap` on the outer fence: `` ````md magic-code wrap ``. It applies to every code state.
 
 ### Highlighting Part of a Line

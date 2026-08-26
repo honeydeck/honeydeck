@@ -126,12 +126,19 @@ export function getLineHighlightState(
 }
 
 /**
- * True when a fence carries the bare `wrap` flag, for example
- * `` ```ts wrap {1|2} ``.
+ * True when a fence carries the `wrap` flag, for example `` ```ts wrap {1|2} ``.
+ *
+ * Highlight groups are removed first, so `wrap` is found in any position and
+ * also when it sits directly against the group block (`` ```ts wrap{1|2} ``).
  */
 export function hasWrapFlag(meta: string | null | undefined): boolean {
 	if (!meta) return false;
-	return meta.trim().split(/\s+/).includes("wrap");
+
+	return meta
+		.replace(/\{[^}]*\}/g, " ")
+		.trim()
+		.split(/\s+/)
+		.includes("wrap");
 }
 
 export function codeFenceGroups(meta: string | null | undefined): StepGroup[] {

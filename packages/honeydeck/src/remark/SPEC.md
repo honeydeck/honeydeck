@@ -71,7 +71,8 @@ Behavior:
 
 - Without `wrap`, long lines keep the code block at its container width and scroll horizontally
 - With `wrap`, long lines soft-wrap so the whole line stays visible inside the block, and long unbroken strings break as needed
-- `wrap` is a standalone metadata token; it combines with highlight groups in any order, for example `` ```ts wrap {1|2} ``
+- `wrap` is a metadata token outside the `{…}` group block; it is recognized in any position, including directly against the group block (`` ```ts wrap{1|2} ``)
+- `wrap` combines with line highlighting and character ranges: highlighted lines stay bright across every visual row they wrap onto, and a highlighted character range keeps its dimmed neighbours on both sides of a wrap boundary
 - `wrap` on a Magic Code outer fence wraps every code state of that block; `wrap` on inner fences is ignored
 - Wrapping does not change highlighting, timeline steps, or the copied source text
 

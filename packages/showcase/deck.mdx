@@ -586,16 +586,18 @@ Characters outside the range dim while the rest of the line stays bright.
 
 # Wrapped Code ↩️
 
-Add `wrap` to keep long lines inside the block:
+Add `wrap` to keep long lines inside the block. Highlight steps keep working while the code wraps:
 
-```typescript wrap
-const message = `Honeydeck wraps this very long line instead of scrolling it out of the slide, so every character stays visible on the canvas.`
+```typescript wrap {1|1:16-95|all}
+const message = `Honeydeck keeps highlighting lines and characters while the code wraps across several visual rows.`
+const width = 1280
 ```
 
-Without `wrap`, the same line scrolls horizontally:
+Without `wrap`, the same line scrolls out of the slide:
 
 ```typescript
-const message = `Honeydeck wraps this very long line instead of scrolling it out of the slide, so every character stays visible on the canvas.`
+const message = `Honeydeck keeps highlighting lines and characters while the code wraps across several visual rows.`
+const width = 1280
 ```
 
 ---
