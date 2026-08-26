@@ -58,23 +58,18 @@ describe("base theme CSS", () => {
 		assert.match(baseCss, /animation-name:\s*honeydeck-transition-fade-exit/);
 	});
 
-	it("fades normal code line highlights from dimmed to full opacity", () => {
-		assert.match(baseCss, /honeydeck-code-line-highlight-enter/);
-		assert.match(
-			baseCss,
-			/\.honeydeck-code-block \.line\[data-highlight="1"\]/,
-		);
-		assert.match(
-			baseCss,
-			/opacity:\s*var\(--honeydeck-code-line-dim-opacity\)/,
-		);
-	});
-
-	it("transitions character-range dimming inside a code line", () => {
+	it("transitions normal code line and character dimming", () => {
+		assert.match(baseCss, /\.honeydeck-code-block \.line,/);
 		assert.match(
 			baseCss,
 			/\.honeydeck-code-block \.line > span\[data-dim-groups\]/,
 		);
+		assert.match(baseCss, /transition:\s*opacity 300ms ease-out/);
+	});
+
+	it("does not replay a highlight keyframe animation per step", () => {
+		assert.doesNotMatch(baseCss, /honeydeck-code-line-highlight-enter/);
+		assert.doesNotMatch(baseCss, /data-highlight="1"/);
 	});
 
 	it("soft-wraps code blocks marked with the wrap flag", () => {

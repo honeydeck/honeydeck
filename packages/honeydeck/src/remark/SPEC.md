@@ -112,6 +112,7 @@ Syntax:
 - Each active code group highlights only the specified lines (non-cumulative)
 - Non-highlighted lines are dimmed (`--honeydeck-code-line-dim-opacity`)
 - Dimming is applied by Honeydeck runtime markup/styles independently of Tailwind utility generation
+- Changing steps fades lines and characters between dimmed and full opacity in both directions, without re-rendering the highlighted code
 - Code steps participate in the same slide timeline as `Reveal`, `Fade`, `RevealGroup`, and `FadeGroup` components
 - `RevealWith` and `FadeWith` never add timeline steps; they only watch existing steps through `target`
 - `RevealWith`, `FadeWith`, `Fade`, and `FadeGroup` targets reject nested timeline producers

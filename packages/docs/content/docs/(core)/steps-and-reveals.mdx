@@ -269,6 +269,7 @@ const scale = 0.8
 - **Baseline:** The first metadata group is active immediately, including at slide step 0 when the block is visible.
 - **Non-cumulative:** Only the lines specified for the active group are highlighted; previous highlights don't persist.
 - **Dim approach:** Non-highlighted lines are dimmed (controlled by `--honeydeck-code-line-dim-opacity: 0.4`).
+- **Smooth steps:** Stepping forward or backward fades the affected lines and characters between dimmed and full opacity; the code itself is never re-rendered.
 - **Whole lines by default:** A group entry without `:` highlights the full line. With a character range, the line keeps full brightness and its other characters dim.
 - **Shiki at build time:** No runtime JS cost for syntax highlighting.
 

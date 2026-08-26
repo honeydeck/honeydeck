@@ -522,27 +522,11 @@
 	color: var(--honeydeck-primary-foreground);
 }
 
-@keyframes honeydeck-code-line-highlight-enter {
-	from {
-		opacity: var(--honeydeck-code-line-dim-opacity);
-	}
-
-	to {
-		opacity: 1;
-	}
-}
-
-.honeydeck-code-block .line {
-	transition: opacity 150ms ease-in;
-}
-
-/* Character-range highlighting dims single token spans inside a bright line. */
+/* Step dimming is driven by a per-block stylesheet, so line elements keep
+   their identity between steps and these transitions can run. */
+.honeydeck-code-block .line,
 .honeydeck-code-block .line > span[data-dim-groups] {
-	transition: opacity 150ms ease-in;
-}
-
-.honeydeck-code-block .line[data-highlight="1"] {
-	animation: honeydeck-code-line-highlight-enter 300ms ease-out both;
+	transition: opacity 300ms ease-out;
 }
 
 /* ── Soft-wrapped code blocks (fence `wrap` flag) ────────────────────────── */

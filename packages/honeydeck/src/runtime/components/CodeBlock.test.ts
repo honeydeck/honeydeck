@@ -11,143 +11,110 @@ import {
 	getMagicCodeTransitionOptions,
 	isPdfExportRender,
 } from "./MagicCodeBlock.tsx";
-import { applyCodeStepDimming } from "./NormalCodeBlock.tsx";
-
-const html = [
-	"<pre><code>",
-	'<span class="line" data-line="1">one</span>',
-	'<span class="line" data-line="2">two</span>',
-	'<span class="line" data-line="3">three</span>',
-	"</code></pre>",
-].join("\n");
-
-const dimStyle = /style="opacity: var\(--honeydeck-code-line-dim-opacity\);"/;
+import {
+	buildCodeDimmingCss,
+	getActiveCodeGroupIndex,
+	toCodeScopeId,
+} from "./NormalCodeBlock.tsx";
 
 /** Step group that highlights whole lines. */
 function lineGroup(...lines: number[]): StepGroup {
 	return { lines, ranges: [] };
 }
 
-describe("applyCodeStepDimming", () => {
+const dim = "var(--honeydeck-code-line-dim-opacity)";
+
+describe("buildCodeDimmingCss", () => {
 	it("dims only non-baseline lines before the first timeline step", () => {
-		const result = applyCodeStepDimming(
-			html,
+		const css = buildCodeDimmingCss(
+			"scope",
 			[lineGroup(2), lineGroup(3)],
 			1,
 			2,
 		);
 
-		assert.match(result, /data-line="1" data-dim="1"/);
-		assert.match(result, dimStyle);
-		assert.match(result, /data-line="2" data-highlight="1">two/);
-		assert.match(result, /data-line="3" data-dim="1"/);
+		assert.equal(
+			css,
+			[
+				`[data-honeydeck-code-id="scope"] .line{opacity:${dim}}`,
+				'[data-honeydeck-code-id="scope"] .line[data-line="2"]{opacity:1}',
+			].join("\n"),
+		);
 	});
 
-	it("dims every non-highlighted line for the active code step", () => {
-		const result = applyCodeStepDimming(
-			html,
+	it("activates the next group once its timeline step is reached", () => {
+		const css = buildCodeDimmingCss(
+			"scope",
 			[lineGroup(2), lineGroup(3)],
 			2,
 			2,
 		);
 
-		assert.match(result, /data-line="1" data-dim="1"/);
-		assert.match(result, /data-line="2" data-dim="1"/);
-		assert.match(result, dimStyle);
-		assert.match(result, /data-line="3" data-highlight="1">three/);
+		assert.match(css, /\.line\[data-line="3"\]\{opacity:1\}/);
+		assert.doesNotMatch(css, /data-line="2"/);
 	});
 
 	it("keeps the final group active after the last code step", () => {
-		const result = applyCodeStepDimming(
-			html,
+		const css = buildCodeDimmingCss(
+			"scope",
 			[lineGroup(2), lineGroup(3)],
-			4,
+			9,
 			2,
 		);
 
-		assert.match(result, /data-line="1" data-dim="1"/);
-		assert.match(result, /data-line="2" data-dim="1"/);
-		assert.match(result, dimStyle);
-		assert.match(result, /data-line="3" data-highlight="1">three/);
+		assert.match(css, /\.line\[data-line="3"\]\{opacity:1\}/);
 	});
 
-	it("clears dimming for all steps", () => {
-		const result = applyCodeStepDimming(html, [lineGroup(2), "all"], 3, 2);
-
-		assert.equal(result.includes('data-dim="1"'), false);
-		assert.equal(result.includes('data-highlight="1"'), false);
-		assert.equal(result.includes("--honeydeck-code-line-dim-opacity"), false);
+	it("emits no rules for all-line groups and for blocks without steps", () => {
+		assert.equal(buildCodeDimmingCss("scope", [lineGroup(2), "all"], 2, 2), "");
+		assert.equal(buildCodeDimmingCss("scope", [], 0, 0), "");
 	});
 
-	it("preserves existing line styles when adding and clearing dimming", () => {
-		const styledHtml =
-			'<pre><code><span class="line" data-line="1" style="display: block;">one</span><span class="line" data-line="2">two</span></code></pre>';
-		const dimmedHtml = applyCodeStepDimming(
-			styledHtml,
-			[lineGroup(2), "all"],
-			1,
+	it("keeps a partially highlighted line bright and dims its other characters", () => {
+		const css = buildCodeDimmingCss(
+			"scope",
+			[{ lines: [3], ranges: [{ line: 1, start: 7, end: 7 }] }, lineGroup(2)],
+			0,
 			2,
 		);
 
-		assert.match(
-			dimmedHtml,
-			/style="display: block; opacity: var\(--honeydeck-code-line-dim-opacity\);" data-dim="1"/,
-		);
-
-		const clearedHtml = applyCodeStepDimming(
-			dimmedHtml,
-			[lineGroup(2), "all"],
-			2,
-			2,
-		);
-
-		assert.match(clearedHtml, /style="display: block;"/);
 		assert.equal(
-			clearedHtml.includes("--honeydeck-code-line-dim-opacity"),
-			false,
+			css,
+			[
+				`[data-honeydeck-code-id="scope"] .line{opacity:${dim}}`,
+				'[data-honeydeck-code-id="scope"] .line[data-line="1"],[data-honeydeck-code-id="scope"] .line[data-line="3"]{opacity:1}',
+				`[data-honeydeck-code-id="scope"] .line>span[data-dim-groups~="0"]{opacity:${dim}}`,
+			].join("\n"),
 		);
-		assert.equal(clearedHtml.includes('data-dim="1"'), false);
-		assert.equal(clearedHtml.includes('data-highlight="1"'), false);
+	});
+
+	it("targets the active group when dimming characters", () => {
+		const css = buildCodeDimmingCss(
+			"scope",
+			[lineGroup(1), { lines: [], ranges: [{ line: 2, start: 1, end: 3 }] }],
+			2,
+			2,
+		);
+
+		assert.match(css, /span\[data-dim-groups~="1"\]/);
 	});
 });
 
-describe("applyCodeStepDimming with character ranges", () => {
-	// Mirrors the remark output: token spans carry the groups that dim them.
-	const charHtml = [
-		"<pre><code>",
-		'<span class="line" data-line="1">',
-		'<span data-dim-groups="0">const </span>',
-		"<span>a</span>",
-		'<span data-dim-groups="0"> = 1</span>',
-		"</span>",
-		'<span class="line" data-line="2">two</span>',
-		"</code></pre>",
-	].join("");
-	const charSteps: StepGroup[] = [
-		{ lines: [], ranges: [{ line: 1, start: 7, end: 7 }] },
-		lineGroup(2),
-	];
-
-	it("keeps a partially highlighted line bright and dims its other characters", () => {
-		const result = applyCodeStepDimming(charHtml, charSteps, 0, 2);
-
-		assert.match(result, /data-line="1">/);
-		assert.equal(result.includes('data-line="1" data-dim="1"'), false);
-		assert.match(
-			result,
-			/data-dim-groups="0" data-dim="1" style="opacity: var\(--honeydeck-code-line-dim-opacity\);">const /,
-		);
-		assert.match(result, /<span>a<\/span>/);
-		assert.match(result, /data-line="2" data-dim="1"/);
+describe("getActiveCodeGroupIndex", () => {
+	it("maps timeline steps to code highlight groups", () => {
+		assert.equal(getActiveCodeGroupIndex(3, 0, 2), 0);
+		assert.equal(getActiveCodeGroupIndex(3, 1, 2), 0);
+		assert.equal(getActiveCodeGroupIndex(3, 2, 2), 1);
+		assert.equal(getActiveCodeGroupIndex(3, 3, 2), 2);
+		assert.equal(getActiveCodeGroupIndex(3, 99, 2), 2);
+		assert.equal(getActiveCodeGroupIndex(1, 99, 2), 0);
 	});
+});
 
-	it("restores full-line brightness once a later group highlights the line", () => {
-		const result = applyCodeStepDimming(charHtml, charSteps, 2, 2);
-
-		assert.match(result, /data-line="1" data-dim="1"/);
-		assert.match(result, /data-line="2" data-highlight="1"/);
-		assert.match(result, /data-dim-groups="0">const /);
-		assert.equal(result.includes('data-dim-groups="0" data-dim="1"'), false);
+describe("toCodeScopeId", () => {
+	it("makes React ids safe for attribute selectors", () => {
+		assert.equal(toCodeScopeId("\u00abr0\u00bb"), "honeydeck-code-r0");
+		assert.equal(toCodeScopeId("_R_1_"), "honeydeck-code-_R_1_");
 	});
 });
 

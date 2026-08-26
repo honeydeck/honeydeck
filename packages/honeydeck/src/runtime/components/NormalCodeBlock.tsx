@@ -1,11 +1,7 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useTimeline } from "../timeline/TimelineContext.tsx";
 import { CodeBlock } from "./CodeBlock.tsx";
-import {
-	getLineHighlightState,
-	parseJsonProp,
-	type StepGroup,
-} from "./CodeBlockShared.ts";
+import { parseJsonProp, type StepGroup } from "./CodeBlockShared.ts";
 
 type HoneydeckCodeBlockProps = {
 	/** Full shiki HTML output (includes the `<pre>` element). */
@@ -20,98 +16,75 @@ type HoneydeckCodeBlockProps = {
 	wrap?: boolean;
 };
 
-const DATA_DIM_ATTR = /\sdata-dim=(["'])1\1/g;
-const DATA_HIGHLIGHT_ATTR = /\sdata-highlight=(["'])1\1/g;
-const LINE_SPAN = /<span\b([^>]*)>/g;
-const LINE_CLASS = /\bclass=(["'])[^"']*\bline\b[^"']*\1/;
-const DATA_LINE = /\bdata-line=(["'])(\d+)\1/;
-const DATA_DIM_GROUPS = /\bdata-dim-groups=(["'])([^"']*)\1/;
-const STYLE_ATTR = /\sstyle=(["'])(.*?)\1/g;
-const DIM_STYLE_DECL = "opacity: var(--honeydeck-code-line-dim-opacity);";
+const DIM_VALUE = "var(--honeydeck-code-line-dim-opacity)";
 
-function removeDimStyle(html: string): string {
-	return html.replace(STYLE_ATTR, (match, quote: string, style: string) => {
-		if (!style.includes(DIM_STYLE_DECL)) return match;
-
-		const cleanedStyle = style
-			.replace(DIM_STYLE_DECL, "")
-			.replace(/\s{2,}/g, " ")
-			.trim();
-
-		return cleanedStyle ? ` style=${quote}${cleanedStyle}${quote}` : "";
-	});
+/** Which step group is active for the current slide step. */
+export function getActiveCodeGroupIndex(
+	groupCount: number,
+	stepIndex: number,
+	startAt: number,
+): number {
+	if (groupCount <= 1) return 0;
+	if (startAt > 0 && stepIndex >= startAt) {
+		return Math.min(stepIndex - startAt + 1, groupCount - 1);
+	}
+	return 0;
 }
 
-function addHighlightAttributes(attrs: string): string {
-	return `${attrs} data-highlight="1"`;
+/** Turn a React `useId()` value into a selector-safe scope id. */
+export function toCodeScopeId(id: string): string {
+	return `honeydeck-code-${id.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 }
 
 /**
- * Token spans carry the step group indexes that dim them (`data-dim-groups`),
- * precomputed by the remark transform for character-range highlighting.
+ * Build the dimming stylesheet for the active step group.
+ *
+ * The highlighted HTML itself never changes between steps, so line elements
+ * keep their identity and the CSS opacity transitions can run. Every rule is
+ * scoped to one code block through its `data-honeydeck-code-id` attribute.
  */
-function isDimmedTokenSpan(attrs: string, activeGroupIndex: number): boolean {
-	const dimGroups = attrs.match(DATA_DIM_GROUPS);
-	if (!dimGroups) return false;
-
-	return (dimGroups[2] ?? "").split(/\s+/).includes(String(activeGroupIndex));
-}
-
-function addDimAttributes(attrs: string): string {
-	if (attrs.includes(DIM_STYLE_DECL)) return `${attrs} data-dim="1"`;
-
-	const withStyle = attrs.replace(
-		STYLE_ATTR,
-		(_match, quote: string, style: string) =>
-			` style=${quote}${style.trim()}${style.trim().endsWith(";") ? "" : ";"} ${DIM_STYLE_DECL}${quote}`,
-	);
-
-	if (withStyle !== attrs) return `${withStyle} data-dim="1"`;
-
-	return `${attrs} data-dim="1" style="${DIM_STYLE_DECL}"`;
-}
-
-export function applyCodeStepDimming(
-	html: string,
+export function buildCodeDimmingCss(
+	scopeId: string,
 	steps: StepGroup[],
 	stepIndex: number,
 	startAt: number,
 ): string {
-	const cleanHtml = removeDimStyle(
-		html.replace(DATA_DIM_ATTR, "").replace(DATA_HIGHLIGHT_ATTR, ""),
+	if (steps.length === 0) return "";
+
+	const activeGroupIndex = getActiveCodeGroupIndex(
+		steps.length,
+		stepIndex,
+		startAt,
 	);
+	const activeGroup = steps[activeGroupIndex];
+	if (!activeGroup || activeGroup === "all") return "";
 
-	if (steps.length === 0) return cleanHtml;
+	const scope = `[data-honeydeck-code-id="${scopeId}"]`;
+	const rules = [`${scope} .line{opacity:${DIM_VALUE}}`];
 
-	let activeGroupIndex = 0;
-	if (startAt > 0 && stepIndex >= startAt) {
-		activeGroupIndex = Math.min(stepIndex - startAt + 1, steps.length - 1);
+	// Fully and partially highlighted lines both stay bright; inside a partially
+	// highlighted line, only the characters outside the ranges are dimmed.
+	const brightLines = [
+		...new Set([
+			...activeGroup.lines,
+			...activeGroup.ranges.map((range) => range.line),
+		]),
+	].sort((a, b) => a - b);
+
+	if (brightLines.length > 0) {
+		const selectors = brightLines
+			.map((line) => `${scope} .line[data-line="${line}"]`)
+			.join(",");
+		rules.push(`${selectors}{opacity:1}`);
 	}
 
-	const activeGroup = steps[activeGroupIndex];
-	if (!activeGroup || activeGroup === "all") return cleanHtml;
+	if (activeGroup.ranges.length > 0) {
+		rules.push(
+			`${scope} .line>span[data-dim-groups~="${activeGroupIndex}"]{opacity:${DIM_VALUE}}`,
+		);
+	}
 
-	return cleanHtml.replace(LINE_SPAN, (match, attrs: string) => {
-		if (!LINE_CLASS.test(attrs)) {
-			return isDimmedTokenSpan(attrs, activeGroupIndex)
-				? `<span${addDimAttributes(attrs)}>`
-				: match;
-		}
-
-		const dataLine = attrs.match(DATA_LINE);
-		if (!dataLine) return match;
-
-		const lineNumber = parseInt(dataLine[2] ?? "", 10);
-		const lineState = getLineHighlightState(activeGroup, lineNumber);
-		if (lineState === "full") {
-			return `<span${addHighlightAttributes(attrs)}>`;
-		}
-		// Partially highlighted lines stay bright; their token spans are dimmed
-		// individually so the highlighted characters keep full opacity.
-		if (lineState === "partial") return match;
-
-		return `<span${addDimAttributes(attrs)}>`;
-	});
+	return rules.join("\n");
 }
 
 /**
@@ -129,6 +102,7 @@ export function HoneydeckCodeBlock({
 	wrap,
 }: HoneydeckCodeBlockProps) {
 	const { stepIndex } = useTimeline();
+	const scopeId = toCodeScopeId(useId());
 
 	// Parse step groups once (stepsJson is static — set at compile time)
 	const steps = useMemo(
@@ -136,20 +110,23 @@ export function HoneydeckCodeBlock({
 		[stepsJson],
 	);
 
-	const dimmedHtml = useMemo(
-		() => applyCodeStepDimming(html, steps, stepIndex, startAt),
-		[html, startAt, stepIndex, steps],
+	const dimmingCss = useMemo(
+		() => buildCodeDimmingCss(scopeId, steps, stepIndex, startAt),
+		[scopeId, startAt, stepIndex, steps],
 	);
 
+	// React compares `dangerouslySetInnerHTML` by object identity, so a fresh
+	// object on every step would re-set innerHTML and recreate every line
+	// element, which cancels the opacity transitions and flickers.
+	const markup = useMemo(() => ({ __html: html }), [html]);
+
 	return (
-		<CodeBlock
-			source={source}
-			wrap={wrap}
-			className="[&_.line]:transition-opacity [&_.line]:duration-150 [&_.line]:ease-in"
-		>
+		<CodeBlock source={source} wrap={wrap}>
+			{dimmingCss ? <style>{dimmingCss}</style> : null}
 			<div
+				data-honeydeck-code-id={scopeId}
 				// biome-ignore lint/security/noDangerouslySetInnerHtml: Shiki generates this highlighted HTML during MDX compilation.
-				dangerouslySetInnerHTML={{ __html: dimmedHtml }}
+				dangerouslySetInnerHTML={markup}
 			/>
 		</CodeBlock>
 	);
