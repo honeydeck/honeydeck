@@ -584,6 +584,22 @@ Characters outside the range dim while the rest of the line stays bright.
 
 ---
 
+# Wrapped Code ↩️
+
+Add `wrap` to keep long lines inside the block:
+
+```typescript wrap
+const message = `Honeydeck wraps this very long line instead of scrolling it out of the slide, so every character stays visible on the canvas.`
+```
+
+Without `wrap`, the same line scrolls horizontally:
+
+```typescript
+const message = `Honeydeck wraps this very long line instead of scrolling it out of the slide, so every character stays visible on the canvas.`
+```
+
+---
+
 # Magic Code ✨
 
 Magic Code morphs between precompiled Shiki token states and still follows the slide timeline:

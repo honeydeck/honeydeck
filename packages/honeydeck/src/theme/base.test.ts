@@ -76,4 +76,10 @@ describe("base theme CSS", () => {
 			/\.honeydeck-code-block \.line > span\[data-dim-groups\]/,
 		);
 	});
+
+	it("soft-wraps code blocks marked with the wrap flag", () => {
+		assert.match(baseCss, /\.honeydeck-code-block\.honeydeck-code-wrap pre/);
+		assert.match(baseCss, /white-space:\s*pre-wrap/);
+		assert.match(baseCss, /overflow-wrap:\s*anywhere/);
+	});
 });

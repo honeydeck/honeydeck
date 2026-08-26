@@ -30,6 +30,9 @@
  * `src/theme/base.css` activates the correct variable set based on the
  * `[data-honeydeck-color-mode]` attribute set by the Deck component.
  *
+ * ### Fence flags
+ * - `wrap` — soft-wrap long lines so the block stays inside its container
+ *
  * ### Step meta syntax
  * - `{2}` — highlight line 2 immediately; consumes no timeline steps
  * - `{2|4-5|all}` — three step groups; first group is baseline, then later groups activate at `startAt`, `startAt+1`
@@ -59,6 +62,7 @@ import {
 } from "./code-char-highlight.ts";
 import {
 	codeFenceGroups,
+	hasWrapFlag,
 	isMagicCodeFence,
 	type ParsedCodeFence,
 	parseInnerCodeFences,
@@ -133,6 +137,11 @@ async function loadLang(
 /** Build a string-valued JSX attribute (prop="value"). */
 function makeStringAttr(name: string, value: string): MdxJsxAttribute {
 	return { type: "mdxJsxAttribute", name, value };
+}
+
+/** Build a valueless JSX attribute (prop), which compiles to `prop={true}`. */
+function makeBooleanAttr(name: string): MdxJsxAttribute {
+	return { type: "mdxJsxAttribute", name, value: null };
 }
 
 /** Build a numeric JSX attribute (prop={N}). */
@@ -356,6 +365,7 @@ function makeCodeBlockNode(
 	steps: StepGroup[],
 	startAt: number,
 	source: string,
+	wrap: boolean,
 ): MdxJsxFlowElement {
 	return {
 		type: "mdxJsxFlowElement",
@@ -365,6 +375,7 @@ function makeCodeBlockNode(
 			makeStringAttr("stepsJson", JSON.stringify(steps)),
 			makeNumericAttr("startAt", startAt),
 			makeStringAttr("source", source),
+			...(wrap ? [makeBooleanAttr("wrap")] : []),
 		],
 		children: [],
 	};
@@ -375,6 +386,7 @@ function makeMagicCodeNode(
 	stateGroups: StepGroup[],
 	startAt: number,
 	duration: number,
+	wrap: boolean,
 ): MdxJsxFlowElement {
 	return {
 		type: "mdxJsxFlowElement",
@@ -396,6 +408,7 @@ function makeMagicCodeNode(
 			makeStringAttr("sourcesJson", JSON.stringify(payload.sources)),
 			makeNumericAttr("startAt", startAt),
 			makeNumericAttr("duration", duration),
+			...(wrap ? [makeBooleanAttr("wrap")] : []),
 		],
 		children: [],
 	};
@@ -454,6 +467,9 @@ export const remarkShikiCodeBlocks: Plugin<
 				((node.data as Record<string, unknown> | undefined)
 					?.honeydeckStartAt as number) ?? 0;
 
+			// A bare `wrap` flag on the fence softly wraps long lines.
+			const wrap = hasWrapFlag(node.meta);
+
 			if (isMagicCodeFence(node)) {
 				const fences = parseInnerCodeFences(node.value);
 				const duration = parseMagicCodeDuration(
@@ -480,7 +496,7 @@ export const remarkShikiCodeBlocks: Plugin<
 					parent.children.splice(
 						currentIndex,
 						1,
-						makeCodeBlockNode(html, fenceSteps, startAt, fence.value),
+						makeCodeBlockNode(html, fenceSteps, startAt, fence.value, wrap),
 					);
 					didTransformCodeBlock = true;
 					continue;
@@ -499,6 +515,7 @@ export const remarkShikiCodeBlocks: Plugin<
 						states.map((state) => state.group),
 						startAt,
 						duration.duration,
+						wrap,
 					),
 				);
 				didTransformMagicCode = true;
@@ -516,7 +533,7 @@ export const remarkShikiCodeBlocks: Plugin<
 			parent.children.splice(
 				currentIndex,
 				1,
-				makeCodeBlockNode(html, steps, startAt, node.value),
+				makeCodeBlockNode(html, steps, startAt, node.value, wrap),
 			);
 			didTransformCodeBlock = true;
 		}

@@ -16,6 +16,8 @@ type HoneydeckCodeBlockProps = {
 	startAt: number;
 	/** Original fenced code text copied by the hover/focus copy control. */
 	source?: string;
+	/** Soft-wrap long lines instead of scrolling the block horizontally. */
+	wrap?: boolean;
 };
 
 const DATA_DIM_ATTR = /\sdata-dim=(["'])1\1/g;
@@ -124,6 +126,7 @@ export function HoneydeckCodeBlock({
 	stepsJson,
 	startAt,
 	source,
+	wrap,
 }: HoneydeckCodeBlockProps) {
 	const { stepIndex } = useTimeline();
 
@@ -141,6 +144,7 @@ export function HoneydeckCodeBlock({
 	return (
 		<CodeBlock
 			source={source}
+			wrap={wrap}
 			className="[&_.line]:transition-opacity [&_.line]:duration-150 [&_.line]:ease-in"
 		>
 			<div

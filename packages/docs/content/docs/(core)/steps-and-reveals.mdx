@@ -229,6 +229,21 @@ console.log(c)
 - Index starts at 1.
 - The first group is the baseline highlight and adds 0 timeline steps; every later group adds 1 timeline step.
 
+### Wrapping Long Lines
+
+Add the `wrap` flag to a fence to keep long lines inside the code block:
+
+````mdx
+```ts wrap
+const message = `a very long single line that would otherwise scroll out of the slide`
+```
+````
+
+- Without `wrap`, long lines scroll horizontally inside the block.
+- With `wrap`, lines soft-wrap and long unbroken strings break so everything stays visible.
+- `wrap` is a standalone token and combines with highlight groups in any order: `` ```ts wrap {1|2} ``.
+- On a Magic Code block, put `wrap` on the outer fence: `` ````md magic-code wrap ``. It applies to every code state.
+
 ### Highlighting Part of a Line
 
 Write `line:from-to` to highlight only some characters of a line:

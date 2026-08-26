@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { KeyedTokensInfo } from "@shikijs/magic-move/core";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CodeBlock } from "./CodeBlock.tsx";
 import { parseJsonProp, type StepGroup } from "./CodeBlockShared.ts";
 import {
 	applyMagicCodeDimming,
@@ -145,6 +148,26 @@ describe("applyCodeStepDimming with character ranges", () => {
 		assert.match(result, /data-line="2" data-highlight="1"/);
 		assert.match(result, /data-dim-groups="0">const /);
 		assert.equal(result.includes('data-dim-groups="0" data-dim="1"'), false);
+	});
+});
+
+describe("<CodeBlock>", () => {
+	it("marks wrapped code blocks so long lines stay inside the block", () => {
+		const html = renderToStaticMarkup(
+			// biome-ignore lint/correctness/noChildrenProp: CodeBlock requires children in its props type.
+			createElement(CodeBlock, { wrap: true, children: "code" }),
+		);
+
+		assert.match(html, /honeydeck-code-wrap/);
+	});
+
+	it("omits the wrap class by default", () => {
+		const html = renderToStaticMarkup(
+			// biome-ignore lint/correctness/noChildrenProp: CodeBlock requires children in its props type.
+			createElement(CodeBlock, { children: "code" }),
+		);
+
+		assert.doesNotMatch(html, /honeydeck-code-wrap/);
 	});
 });
 

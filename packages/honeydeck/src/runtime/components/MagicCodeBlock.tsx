@@ -27,6 +27,8 @@ type HoneydeckMagicCodeBlockProps = {
 	startAt: number;
 	/** Magic Move animation duration in milliseconds. */
 	duration: number;
+	/** Soft-wrap long lines instead of scrolling the block horizontally. */
+	wrap?: boolean;
 };
 
 type MagicToken = KeyedTokensInfo["tokens"][number];
@@ -156,6 +158,7 @@ export function HoneydeckMagicCodeBlock({
 	sourcesJson,
 	startAt,
 	duration,
+	wrap,
 }: HoneydeckMagicCodeBlockProps) {
 	const { stepIndex } = useTimeline();
 	const slideScale = useSlideScale();
@@ -249,7 +252,11 @@ export function HoneydeckMagicCodeBlock({
 	if (dimmedSteps.length === 0) return null;
 
 	return (
-		<CodeBlock source={source} className="honeydeck-magic-code-block">
+		<CodeBlock
+			source={source}
+			wrap={wrap}
+			className="honeydeck-magic-code-block"
+		>
 			<ShikiMagicMovePrecompiled
 				steps={dimmedSteps}
 				step={visibleStateIndex}

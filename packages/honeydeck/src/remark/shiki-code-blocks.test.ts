@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { compile } from "@mdx-js/mdx";
 import remarkFrontmatter from "remark-frontmatter";
+import { hasWrapFlag } from "../remark/code-utils.ts";
 import { remarkH1Extract } from "../remark/h1-extract.ts";
 import {
 	parseStepMeta,
@@ -101,6 +102,24 @@ describe("parseStepMeta", () => {
 			{ lines: [], ranges: [] },
 			{ lines: [3], ranges: [] },
 		]);
+	});
+});
+
+describe("hasWrapFlag", () => {
+	it("detects a standalone wrap token", () => {
+		assert.equal(hasWrapFlag("wrap"), true);
+		assert.equal(hasWrapFlag("wrap {1|2}"), true);
+		assert.equal(hasWrapFlag("{1|2} wrap"), true);
+		assert.equal(hasWrapFlag("magic-code wrap {duration:300}"), true);
+	});
+
+	it("ignores missing or lookalike tokens", () => {
+		assert.equal(hasWrapFlag(null), false);
+		assert.equal(hasWrapFlag(undefined), false);
+		assert.equal(hasWrapFlag(""), false);
+		assert.equal(hasWrapFlag("{1|2}"), false);
+		assert.equal(hasWrapFlag("wrapper"), false);
+		assert.equal(hasWrapFlag("no-wrap"), false);
 	});
 });
 
@@ -266,6 +285,45 @@ const b = 2
 		assert.match(html, /data-dim-groups="0">1<\/span>/);
 		// Lines without character ranges keep plain token markup.
 		assert.doesNotMatch(html, /data-line="2"><span data-dim-groups/);
+	});
+
+	it("passes the wrap flag to the code block component", async () => {
+		const { js } = await compileMdx(`
+\`\`\`typescript wrap {1|2}
+const a = 1
+const b = 2
+\`\`\`
+    `);
+
+		assert.match(js, /wrap:\s*true/);
+	});
+
+	it("omits the wrap flag for plain code fences", async () => {
+		const { js } = await compileMdx(`
+\`\`\`typescript {1|2}
+const a = 1
+const b = 2
+\`\`\`
+    `);
+
+		assert.doesNotMatch(js, /wrap:/);
+	});
+
+	it("passes the outer wrap flag to Magic Code blocks", async () => {
+		const { js } = await compileMdx(`
+\`\`\`\`md magic-code wrap
+\`\`\`ts
+const a = 1
+\`\`\`
+
+\`\`\`ts
+const a = 2
+\`\`\`
+\`\`\`\`
+    `);
+
+		assert.match(js, /HoneydeckMagicCodeBlock/);
+		assert.match(js, /wrap:\s*true/);
 	});
 
 	it("keeps token markup untouched without character ranges", async () => {

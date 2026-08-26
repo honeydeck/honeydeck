@@ -57,6 +57,24 @@ Syntax:
 - `{2-3|5|all}` — start with lines 2-3 active, then step to line 5, then all
 - `|` separates code highlight groups; every group after the first adds one timeline step
 
+### Line Wrapping
+
+A fence can carry the bare `wrap` flag to keep long lines inside the block.
+
+````mdx
+```ts wrap
+const message = `a very long single line that would otherwise scroll out of the slide`
+```
+````
+
+Behavior:
+
+- Without `wrap`, long lines keep the code block at its container width and scroll horizontally
+- With `wrap`, long lines soft-wrap so the whole line stays visible inside the block, and long unbroken strings break as needed
+- `wrap` is a standalone metadata token; it combines with highlight groups in any order, for example `` ```ts wrap {1|2} ``
+- `wrap` on a Magic Code outer fence wraps every code state of that block; `wrap` on inner fences is ignored
+- Wrapping does not change highlighting, timeline steps, or the copied source text
+
 ### Character Range Syntax
 
 A group entry can restrict the highlight to part of a line with `<line>:<from>-<to>`.
@@ -137,6 +155,7 @@ Rules:
 - `magic-code` is Honeydeck's canonical syntax. `magic-move` is a silent compatibility alias for Slidev migration.
 - Documentation and generated examples use `magic-code`.
 - The only supported block option is `{duration:<number>}` in milliseconds.
+- The only supported block flag is `wrap`, which soft-wraps long lines in every code state of the block.
 - Duration resolution is block option, then deck-level `magicCodeDuration`, then Honeydeck default `800`.
 - Slide-level frontmatter does not configure Magic Code.
 - Unknown outer extras/options are ignored. An explicit invalid `duration` is a compile error.

@@ -125,6 +125,15 @@ export function getLineHighlightState(
 	return "none";
 }
 
+/**
+ * True when a fence carries the bare `wrap` flag, for example
+ * `` ```ts wrap {1|2} ``.
+ */
+export function hasWrapFlag(meta: string | null | undefined): boolean {
+	if (!meta) return false;
+	return meta.trim().split(/\s+/).includes("wrap");
+}
+
 export function codeFenceGroups(meta: string | null | undefined): StepGroup[] {
 	const steps = parseStepMeta(meta);
 	return steps.length > 0 ? steps : ["all"];

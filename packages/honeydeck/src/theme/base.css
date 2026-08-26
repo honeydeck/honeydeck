@@ -545,6 +545,20 @@
 	animation: honeydeck-code-line-highlight-enter 300ms ease-out both;
 }
 
+/* ── Soft-wrapped code blocks (fence `wrap` flag) ────────────────────────── */
+
+.honeydeck-code-block.honeydeck-code-wrap pre,
+.honeydeck-code-block.honeydeck-code-wrap .shiki-magic-move-container {
+	overflow-x: hidden;
+}
+
+.honeydeck-code-block.honeydeck-code-wrap pre,
+.honeydeck-code-block.honeydeck-code-wrap pre code,
+.honeydeck-code-block.honeydeck-code-wrap .shiki-magic-move-container {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 /* ── Plain code fallback (no shiki, unsupported lang) ────────────────────── */
 
 .honeydeck-code-plain {
