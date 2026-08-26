@@ -19,6 +19,10 @@ import {
 	resolveEffectiveColorMode,
 } from "../color-mode/colorMode.ts";
 import { Deck } from "../deck/Deck.tsx";
+import { applyPdfRenderMode, readPdfRenderMode } from "../pdf/pdfRender.ts";
+
+// Applied before mounting so the first paint already has instant transitions.
+applyPdfRenderMode(readPdfRenderMode(window.location.search));
 
 applyHoneydeckColorMode(
 	resolveEffectiveColorMode(

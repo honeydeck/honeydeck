@@ -654,6 +654,24 @@
 	}
 }
 
+/* ── PDF render mode ─────────────────────────────────────────────────────────
+   `honeydeck pdf` loads the deck with `?honeydeckPdfRender=…`, which puts
+   `data-honeydeck-pdf-render` on <html>. Every transition and animation
+   finishes instantly there, so a capture always shows the settled state.     */
+
+/* biome-ignore-start lint/complexity/noImportantStyles: capture must override deck, utility, and inline motion styles. */
+html[data-honeydeck-pdf-render] *,
+html[data-honeydeck-pdf-render] *::before,
+html[data-honeydeck-pdf-render] *::after {
+	transition-duration: 0s !important;
+	transition-delay: 0s !important;
+	animation-duration: 0s !important;
+	animation-delay: 0s !important;
+	animation-iteration-count: 1 !important;
+	scroll-behavior: auto !important;
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: end of PDF capture overrides. */
+
 /* ── Documentation Markdown typography ──────────────────────────────────────
    Rendered README/docs pages use plain MDX elements. Keep their typography
    here instead of in DocsView so the React view stays structural.             */

@@ -67,6 +67,12 @@ describe("base theme CSS", () => {
 		assert.match(baseCss, /transition:\s*opacity 300ms ease-out/);
 	});
 
+	it("makes transitions and animations instant during PDF render", () => {
+		assert.match(baseCss, /html\[data-honeydeck-pdf-render\] \*/);
+		assert.match(baseCss, /transition-duration:\s*0s\s*!important/);
+		assert.match(baseCss, /animation-duration:\s*0s\s*!important/);
+	});
+
 	it("does not replay a highlight keyframe animation per step", () => {
 		assert.doesNotMatch(baseCss, /honeydeck-code-line-highlight-enter/);
 		assert.doesNotMatch(baseCss, /data-highlight="1"/);

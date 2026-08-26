@@ -3,6 +3,7 @@ import { ShikiMagicMovePrecompiled } from "@shikijs/magic-move/react";
 import { useEffect, useMemo, useState } from "react";
 import { useEffectiveColorMode } from "../color-mode/EffectiveColorModeContext.tsx";
 import { useSlideScale } from "../deck/SlideScaleContext.tsx";
+import { isPdfRender } from "../pdf/pdfRender.ts";
 import { useTimeline } from "../timeline/TimelineContext.tsx";
 import { CodeBlock } from "./CodeBlock.tsx";
 import {
@@ -122,11 +123,9 @@ function applyMagicCodeStepDimming(
 	return steps.map((step, index) => applyMagicCodeDimming(step, groups[index]));
 }
 
+/** True while this render feeds a PDF capture. @see runtime/pdf/pdfRender.ts */
 export function isPdfExportRender(): boolean {
-	if (typeof window === "undefined") return false;
-
-	const params = new URLSearchParams(window.location.search);
-	return params.has("honeydeckPdfRender");
+	return isPdfRender();
 }
 
 export function getMagicCodeTransitionOptions(

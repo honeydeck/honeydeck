@@ -67,6 +67,7 @@ import { useRoute } from "../navigation/router.ts";
 import { useKeyboardNav } from "../navigation/useKeyboardNav.ts";
 import { useSwipeNav } from "../navigation/useSwipeNav.ts";
 import { OverviewView } from "../overview/OverviewView.tsx";
+import { applyRenderedRouteState, isPdfRender } from "../pdf/pdfRender.ts";
 import { PresenterView } from "../presentation/PresenterView.tsx";
 import { usePresentationReceiverSync } from "../presentation/presentationApi.ts";
 import { useSync } from "../presentation/sync.ts";
@@ -375,6 +376,7 @@ export function Deck() {
 	const slideTransitionRef = useRef<SlideTransitionState | null>(null);
 	slideTransitionRef.current = slideTransition;
 	const magicTransitionScale = scale * slideZoom;
+	const isPdfCapture = isPdfRender();
 
 	useLayoutEffect(() => {
 		if (route.view !== "slide") {
@@ -383,7 +385,9 @@ export function Deck() {
 			return;
 		}
 
-		if (reducedMotion) {
+		// PDF capture renders one state per page, so slide transitions would only
+		// risk screenshots of an in-flight animation.
+		if (reducedMotion || isPdfCapture) {
 			previousRouteRef.current = { slide: currentSlide, step: currentStep };
 			setSlideTransition(null);
 			return;
@@ -445,7 +449,13 @@ export function Deck() {
 		}, options.duration);
 
 		return () => window.clearTimeout(timeout);
-	}, [currentSlide, currentStep, reducedMotion, route.view]);
+	}, [currentSlide, currentStep, isPdfCapture, reducedMotion, route.view]);
+
+	// Publish the committed slide/step so automation (PDF export) can wait for
+	// the requested state instead of guessing with a timeout.
+	useLayoutEffect(() => {
+		applyRenderedRouteState(currentSlide, currentStep);
+	}, [currentSlide, currentStep]);
 
 	useLayoutEffect(() => {
 		if (!slideTransition || slideTransition.name !== "magic") return;

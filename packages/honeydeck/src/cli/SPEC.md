@@ -223,6 +223,9 @@ PDF color mode resolves in this order:
 - `pdfSteps: final` — each slide appears once, all reveals visible, code at final highlight, and Magic Code at final code state/final highlight
 - `pdfSteps: all` — step `0` through final step state are separate PDF pages, including Magic Code line-highlight states and morph states
 - Magic Code is captured at the requested state, not mid-transition; PDF export disables Magic Move animation while preserving the selected timeline state
+- Capture URLs carry `honeydeckPdfRender`, which puts the runtime in PDF render mode: slide transitions are skipped and CSS transitions/animations complete instantly (see [`../runtime/pdf/SPEC.md`](../runtime/pdf/SPEC.md))
+- Each capture waits for the runtime to report the requested slide/step through `data-honeydeck-slide` and `data-honeydeck-step`, for the requested color mode attribute, for web fonts, and for a painted frame; it does not wait out animation durations
+- A capture that never reaches the requested slide/step fails with an error naming that slide and step instead of silently capturing the wrong state
 - Capture order is slide order first; in `pdfSteps: all`, step states ascend within each slide. Parallel capture must not change this final PDF page order.
 - During `pdfSteps: final`, `useTimeline()` and `useTimelineSteps()` expose
   `isPdfFinalRender: true` so custom step-driven components can render an
