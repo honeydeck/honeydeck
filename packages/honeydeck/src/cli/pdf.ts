@@ -17,7 +17,9 @@
  *       b. Wait for React to re-render.
  *       c. Force `data-honeydeck-color-mode` on <html>.
  *       d. Capture PNG screenshot at deck-derived PDF dimensions.
- * 10. Embed all PNGs into a PDF document via pdf-lib.
+ *       e. Collect rendered link boxes of external anchors.
+ * 10. Embed all PNGs into a PDF document via pdf-lib and add link annotations
+ *     for the collected link boxes so external links stay clickable.
  * 11. Write PDF to the output path.
  * 12. Clean up: close browser, stop server, remove temp build dir.
  *
@@ -53,7 +55,7 @@ import {
 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile } from "@mdx-js/mdx";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import type { Page } from "playwright";
 import { chromium } from "playwright";
 import remarkFrontmatter from "remark-frontmatter";
@@ -479,6 +481,165 @@ export function resolveDefaultPdfCaptureConcurrency(
 }
 
 // ---------------------------------------------------------------------------
+// Link annotations
+// ---------------------------------------------------------------------------
+
+/** A rendered anchor box in CSS pixels, relative to the captured viewport. */
+export type CapturedLink = {
+	url: string;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+};
+
+/**
+ * Only absolute external URLs become PDF link annotations. In-deck hash routes
+ * (`#/3/0`) and other schemes (`javascript:`, `blob:`, …) are skipped.
+ */
+export function isExportableLinkUrl(url: string): boolean {
+	const trimmed = url.trim();
+	if (trimmed === "") return false;
+	return /^(https?:|mailto:)/i.test(trimmed);
+}
+
+/**
+ * Map a raw `href` to the URL used for a PDF link annotation, or `null` when
+ * the anchor must not become an annotation. Links pointing back at the deck
+ * itself (in-deck routes served from the capture origin) are dropped.
+ */
+export function resolveLinkAnnotationUrl(
+	href: string,
+	deckOrigin: string,
+): string | null {
+	const trimmed = href.trim();
+	if (!isExportableLinkUrl(trimmed)) return null;
+
+	if (/^mailto:/i.test(trimmed)) return trimmed;
+
+	try {
+		if (new URL(trimmed).origin === deckOrigin) return null;
+	} catch {
+		return null;
+	}
+
+	return trimmed;
+}
+
+/**
+ * Convert a captured anchor box into a PDF rectangle. PDF coordinates start at
+ * the bottom-left corner, so the y axis is flipped against the page height.
+ */
+export function toPdfLinkRect(
+	link: CapturedLink,
+	pageHeight: number,
+): [number, number, number, number] {
+	const x1 = link.x;
+	const x2 = link.x + link.width;
+	const y1 = pageHeight - (link.y + link.height);
+	const y2 = pageHeight - link.y;
+	return [x1, y1, x2, y2];
+}
+
+/**
+ * Keep only links that are usable as annotations: exportable URL, non-zero
+ * size, and at least partially inside the captured page.
+ */
+export function filterExportableLinks(
+	links: CapturedLink[],
+	pageWidth: number,
+	pageHeight: number,
+): CapturedLink[] {
+	return links.filter((link) => {
+		if (!isExportableLinkUrl(link.url)) return false;
+		if (link.width <= 0 || link.height <= 0) return false;
+		if (link.x >= pageWidth || link.y >= pageHeight) return false;
+		if (link.x + link.width <= 0 || link.y + link.height <= 0) return false;
+		return true;
+	});
+}
+
+function addLinkAnnotations(
+	pdfDoc: PDFDocument,
+	pdfPage: ReturnType<PDFDocument["addPage"]>,
+	links: CapturedLink[],
+	pageWidth: number,
+	pageHeight: number,
+): void {
+	const exportable = filterExportableLinks(links, pageWidth, pageHeight);
+	if (exportable.length === 0) return;
+
+	const annotations = exportable.map((link) =>
+		pdfDoc.context.register(
+			pdfDoc.context.obj({
+				Type: "Annot",
+				Subtype: "Link",
+				Rect: toPdfLinkRect(link, pageHeight),
+				// Borderless: the rendered screenshot already shows the link style.
+				Border: [0, 0, 0],
+				F: 4, // Print flag
+				A: {
+					Type: "Action",
+					S: "URI",
+					URI: PDFString.of(link.url),
+				},
+			}),
+		),
+	);
+
+	pdfPage.node.set(PDFName.of("Annots"), pdfDoc.context.obj(annotations));
+}
+
+/**
+ * Read all visible external anchor boxes from the current page render.
+ * One entry per client rect, so links wrapping lines get one box per line.
+ */
+async function collectPageLinks(
+	page: Page,
+	deckOrigin: string,
+): Promise<CapturedLink[]> {
+	const rawLinks = await page.evaluate(() => {
+		const results: CapturedLink[] = [];
+
+		for (const anchor of Array.from(document.querySelectorAll("a[href]"))) {
+			const href = anchor.getAttribute("href");
+			if (!href) continue;
+
+			const style = window.getComputedStyle(anchor);
+			if (
+				style.visibility === "hidden" ||
+				style.display === "none" ||
+				Number(style.opacity) === 0
+			) {
+				continue;
+			}
+
+			for (const rect of Array.from(anchor.getClientRects())) {
+				if (rect.width <= 0 || rect.height <= 0) continue;
+				results.push({
+					url: href,
+					x: rect.x,
+					y: rect.y,
+					width: rect.width,
+					height: rect.height,
+				});
+			}
+		}
+
+		return results;
+	});
+
+	const links: CapturedLink[] = [];
+	for (const rawLink of rawLinks) {
+		const url = resolveLinkAnnotationUrl(rawLink.url, deckOrigin);
+		if (!url) continue;
+		links.push({ ...rawLink, url });
+	}
+
+	return links;
+}
+
+// ---------------------------------------------------------------------------
 // Screenshot helpers
 // ---------------------------------------------------------------------------
 
@@ -503,7 +664,7 @@ async function captureSlide(
 	isPdfFinalRender: boolean,
 	firstLoad: boolean,
 	getPageError: () => Error | null,
-): Promise<Buffer> {
+): Promise<{ png: Buffer; links: CapturedLink[] }> {
 	if (firstLoad) {
 		const pdfRenderQuery = buildPdfRenderQuery(isPdfFinalRender);
 
@@ -534,7 +695,8 @@ async function captureSlide(
 	await page.waitForTimeout(150);
 
 	const png = await page.screenshot({ type: "png" });
-	return Buffer.from(png);
+	const links = await collectPageLinks(page, new URL(serverUrl).origin);
+	return { png: Buffer.from(png), links };
 }
 
 async function prepareCapturePage(
@@ -807,6 +969,9 @@ export async function runPdf(args: string[]): Promise<void> {
 					targets.length,
 				);
 				const screenshots: Buffer[] = Array<Buffer>(targets.length);
+				const pageLinks: CapturedLink[][] = Array<CapturedLink[]>(
+					targets.length,
+				);
 				let nextTargetIndex = 0;
 
 				process.stdout.write("\n");
@@ -857,7 +1022,7 @@ export async function runPdf(args: string[]): Promise<void> {
 									),
 								);
 
-								const screenshot = await captureSlide(
+								const capture = await captureSlide(
 									page,
 									server.url,
 									target.slide,
@@ -868,7 +1033,8 @@ export async function runPdf(args: string[]): Promise<void> {
 									() => firstPageError,
 								);
 
-								screenshots[target.pageIndex] = screenshot;
+								screenshots[target.pageIndex] = capture.png;
+								pageLinks[target.pageIndex] = capture.links;
 							}
 						} finally {
 							await page?.close();
@@ -904,6 +1070,14 @@ export async function runPdf(args: string[]): Promise<void> {
 						width: pdfDimensions.width,
 						height: pdfDimensions.height,
 					});
+
+					addLinkAnnotations(
+						pdfDoc,
+						pdfPage,
+						pageLinks[target.pageIndex] ?? [],
+						pdfDimensions.width,
+						pdfDimensions.height,
+					);
 				}
 
 				const pdfBytes = await pdfDoc.save();

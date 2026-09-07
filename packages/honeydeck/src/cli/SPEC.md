@@ -189,7 +189,7 @@ Terminal output:
 
 ### Output Format
 
-PDF export preserves browser rendering fidelity by exporting rasterized slide pages. PDF text is not selectable/searchable.
+PDF export preserves browser rendering fidelity by exporting rasterized slide pages. PDF text is not selectable/searchable. External links stay clickable through PDF link annotations placed over the rendered anchor boxes.
 
 ### Behavior
 
@@ -228,6 +228,13 @@ PDF color mode resolves in this order:
   `isPdfFinalRender: true` so custom step-driven components can render an
   all-open/all-visible PDF state. During `pdfSteps: all`, this flag remains
   false because components are rendered at their normal step states.
+
+### Links in PDF
+
+- Every visible `<a href>` with an `http:`, `https:`, or `mailto:` URL becomes a PDF link annotation on the page where it was captured
+- Annotation boxes match the anchor's rendered client rects, so links wrapping multiple lines get one annotation per line box
+- Annotations are borderless and do not change the rendered slide image
+- Anchors without an `href`, hidden anchors, zero-size anchors, and in-deck navigation links (for example `#/3/0`) produce no annotation
 
 ### Interactive Components in PDF
 
