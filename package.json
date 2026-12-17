@@ -9,7 +9,7 @@
 		"packages/welcome-deck",
 		"demos/*"
 	],
-	"packageManager": "pnpm@10.34.4",
+	"packageManager": "pnpm@12.29.0",
 	"engines": {
 		"node": ">=22.18.0"
 	},
@@ -26,6 +26,6 @@
 		"typecheck": "pnpm --recursive --if-present run typecheck"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.4.15"
+		"@biomejs/biome": "2.6.11"
 	}
 }

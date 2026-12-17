@@ -18,26 +18,26 @@
 	},
 	"dependencies": {
 		"@honeydeck/honeydeck": "workspace:*",
-		"@orama/orama": "^3.1.17",
-		"fumadocs-core": "^16.10.5",
-		"fumadocs-mdx": "^15.0.12",
-		"fumadocs-ui": "^16.10.5",
+		"@orama/orama": "^3.1.18",
+		"fumadocs-core": "16.10.5",
+		"fumadocs-mdx": "15.0.12",
+		"fumadocs-ui": "16.10.5",
 		"gray-matter": "^4.0.3",
-		"lucide-react": "1.17.0",
+		"lucide-react": "1.93.0",
 		"next": "16.2.9",
-		"react": "19.2.7",
-		"react-dom": "19.2.7",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
 		"remark-gfm": "^4.0.1",
-		"tailwind-merge": "^3.6.0"
+		"tailwind-merge": "^3.7.3"
 	},
 	"devDependencies": {
-		"@tailwindcss/postcss": "4.3.0",
+		"@tailwindcss/postcss": "4.3.5",
 		"@types/mdx": "2.0.14",
-		"@types/node": "25.9.2",
-		"@types/react": "19.2.17",
-		"@types/react-dom": "19.2.3",
-		"postcss": "8.5.15",
-		"tailwindcss": "4.3.0",
+		"@types/node": "26.6.12",
+		"@types/react": "19.3.4",
+		"@types/react-dom": "19.3.0",
+		"postcss": "8.5.35",
+		"tailwindcss": "4.3.5",
 		"typescript": "^6.0.3"
 	}
 }

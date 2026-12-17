@@ -10,11 +10,7 @@ import {
 export type ListBullet = ReactNode;
 
 export type ListBullets =
-	| false
-	| "none"
-	| null
-	| ListBullet
-	| readonly ListBullet[];
+	false | "none" | null | ListBullet | readonly ListBullet[];
 
 export type ListStyleProps = {
 	/**

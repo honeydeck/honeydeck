@@ -1,10 +1,6 @@
 export type EffectiveColorMode = "light" | "dark";
 export type ConfiguredColorMode =
-	| EffectiveColorMode
-	| "system"
-	| string
-	| null
-	| undefined;
+	EffectiveColorMode | "system" | string | null | undefined;
 
 export function resolveEffectiveColorMode(
 	configured: ConfiguredColorMode,

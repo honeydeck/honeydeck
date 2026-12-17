@@ -22,8 +22,7 @@ export type ParsedCodeFence = {
 };
 
 export type MagicCodeDurationResult =
-	| { ok: true; duration: number }
-	| { ok: false; message: string };
+	{ ok: true; duration: number } | { ok: false; message: string };
 
 export const DEFAULT_MAGIC_CODE_DURATION = 800;
 

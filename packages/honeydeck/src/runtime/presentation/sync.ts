@@ -66,8 +66,7 @@ export type SyncBlankScreenMessage = {
 };
 
 export type SyncPresenceMessage =
-	| { type: "presenter-connected" }
-	| { type: "presenter-disconnected" };
+	{ type: "presenter-connected" } | { type: "presenter-disconnected" };
 
 export type SyncMessage =
 	| SyncNavigateMessage
