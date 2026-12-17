@@ -1,8 +1,9 @@
 "use client";
 
-import { create } from "@orama/orama";
-import { useDocsSearch } from "fumadocs-core/search/client";
-import { oramaStaticClient } from "fumadocs-core/search/client/orama-static";
+import {
+	type SearchResultItem,
+	useStaticSearch,
+} from "fumadocs-core/search/client";
 import {
 	SearchDialog,
 	SearchDialogClose,
@@ -15,16 +16,9 @@ import {
 	type SearchItemType,
 	type SharedProps,
 } from "fumadocs-ui/components/dialog/search";
-import { isValidElement, useMemo, useRef } from "react";
+import { isValidElement, useMemo } from "react";
 
-function initOrama() {
-	return create({
-		schema: { _: "string" },
-		language: "english",
-	});
-}
-
-type SearchResult = SearchItemType & {
+type SearchResult = {
 	content?: unknown;
 	breadcrumbs?: unknown[];
 	type?: string;
@@ -88,60 +82,37 @@ function scoreResult(result: SearchResult, rawQuery: string) {
 	return score;
 }
 
+function scoreItem(item: SearchItemType | SearchResultItem, query: string) {
+	if (item.type === "table" || item.type === "action") return 0;
+	return scoreResult(item, query);
+}
+
 function escapeRegExp(value: string) {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function rerankSearchResults<T extends SearchResult>(
+function rerankSearchResults<T extends SearchItemType | SearchResultItem>(
 	items: T[],
 	query: string,
 ) {
 	return items
-		.map((item, index) => ({ item, index, score: scoreResult(item, query) }))
+		.map((item, index) => ({ item, index, score: scoreItem(item, query) }))
 		.sort((a, b) => b.score - a.score || a.index - b.index)
 		.map(({ item }) => item);
 }
 
 export function ClientSearchDialog(props: SharedProps) {
-	const searchClient = useMemo(
-		() =>
-			oramaStaticClient({
-				from: "/search-index.json",
-				initOrama,
-			}),
-		[],
+	const search = useStaticSearch({ from: "/search-index.json" });
+	const { data, isLoading } = search;
+	const items = useMemo(
+		() => (data ? rerankSearchResults(data.items, data.query) : null),
+		[data],
 	);
-	const { search, setSearch, query } = useDocsSearch({
-		client: searchClient,
-	});
-	const cachedItemsRef = useRef<SearchResult[] | null>(null);
-	const hasSearch = search.trim().length > 0;
-	const isLoading = query.isLoading;
-	const items = useMemo(() => {
-		if (!hasSearch) {
-			cachedItemsRef.current = null;
-			return null;
-		}
-
-		if (isLoading && cachedItemsRef.current) return cachedItemsRef.current;
-
-		if (query.data && query.data !== "empty") {
-			const nextItems = rerankSearchResults(query.data, search);
-			cachedItemsRef.current = nextItems;
-			return nextItems;
-		}
-
-		return null;
-	}, [hasSearch, isLoading, query.data, search]);
-	const showLoadingFallback = isLoading && items === null;
+	const showLoadingFallback =
+		isLoading && !data && search.search.trim().length > 0;
 
 	return (
-		<SearchDialog
-			isLoading={isLoading}
-			onSearchChange={setSearch}
-			search={search}
-			{...props}
-		>
+		<SearchDialog {...search} {...props}>
 			<SearchDialogOverlay />
 			<SearchDialogContent>
 				<SearchDialogHeader>

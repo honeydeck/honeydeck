@@ -16,8 +16,7 @@
 		"jsx": "react-jsx",
 		"incremental": true,
 		"paths": {
-			"@/*": ["./*"],
-			"collections/*": ["./.source/*"]
+			"@/*": ["./*"]
 		},
 		"plugins": [
 			{
@@ -30,8 +29,7 @@
 		"**/*.ts",
 		"**/*.tsx",
 		".next/types/**/*.ts",
-		".next/dev/types/**/*.ts",
-		".source/**/*.ts"
+		".next/dev/types/**/*.ts"
 	],
 	"exclude": ["node_modules"]
 }

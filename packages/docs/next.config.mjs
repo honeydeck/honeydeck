@@ -6,6 +6,10 @@ const withMDX = createMDX();
 const config = {
 	reactStrictMode: true,
 	devIndicators: false,
+	agentRules: false,
+	experimental: {
+		agentUpgrade: false,
+	},
 	transpilePackages: ["@honeydeck/honeydeck"],
 };
 
