@@ -46,18 +46,17 @@ try {
 }
 
 function parseNpmPackOutput(stdout) {
-	try {
-		return JSON.parse(stdout);
-	} catch {
-		const jsonStart = stdout.indexOf("[");
-		const jsonEnd = stdout.lastIndexOf("]");
-
-		if (jsonStart === -1 || jsonEnd === -1 || jsonEnd <= jsonStart) {
-			throw new Error("npm pack did not return JSON output");
-		}
-
-		return JSON.parse(stdout.slice(jsonStart, jsonEnd + 1));
+	// Lifecycle scripts (prepack) print to stdout before the JSON. The JSON
+	// starts at the first line that is exactly "[" or "{". Older npm returns an
+	// array; newer npm with --workspace returns an object keyed by package name.
+	const lines = stdout.split("\n");
+	const start = lines.findIndex((line) => line === "[" || line === "{");
+	if (start === -1) {
+		throw new Error("npm pack did not return JSON output");
 	}
+
+	const parsed = JSON.parse(lines.slice(start).join("\n"));
+	return Array.isArray(parsed) ? parsed : Object.values(parsed);
 }
 
 function run(command, args, cwd) {

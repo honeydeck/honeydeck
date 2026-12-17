@@ -18,9 +18,9 @@
 	},
 	"dependencies": {
 		"@honeydeck/honeydeck": "workspace:*",
-		"fumadocs-core": "17.0.1",
-		"fumadocs-mdx": "16.1.4",
-		"fumadocs-ui": "17.0.1",
+		"fumadocs-core": "^17.0.1",
+		"fumadocs-mdx": "^16.1.4",
+		"fumadocs-ui": "^17.0.1",
 		"gray-matter": "^4.0.3",
 		"lucide-react": "1.93.0",
 		"next": "16.5.3",
