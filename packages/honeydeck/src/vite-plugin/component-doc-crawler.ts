@@ -1,7 +1,26 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
-import ts from "typescript";
+import type {
+	ArrowFunctionExpression,
+	BindingPattern,
+	Function as FunctionNode,
+	ParamPattern,
+	TSInterfaceDeclaration,
+	TSSignature,
+	TSType,
+	TSTypeAliasDeclaration,
+	VariableDeclarator,
+} from "oxc-parser";
 import type { ComponentPropDoc } from "../runtime/types.ts";
+import {
+	leadingJSDocDescriptions,
+	moduleExportNameText,
+	nodeText,
+	parseSourceFile,
+	propertyKeyText,
+	type SourceFile,
+	topLevelDeclarations,
+} from "./source-ast.ts";
 
 const SOURCE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js"];
 const COMPONENT_DOC_EXPORT_EXCLUSIONS = new Set([
@@ -36,9 +55,9 @@ export function crawlComponentDocs({
 	const watchedFiles = new Set<string>([barrelPath]);
 	const warnings: string[] = [];
 
-	let sourceFile: ts.SourceFile;
+	let sourceFile: SourceFile;
 	try {
-		sourceFile = parseFile(barrelPath);
+		sourceFile = parseSourceFile(barrelPath);
 	} catch (error) {
 		warnings.push(
 			`Could not read component barrel "${barrelPath}": ${String(error)}`,
@@ -48,18 +67,13 @@ export function crawlComponentDocs({
 
 	const docs: DiscoveredComponentDoc[] = [];
 
-	for (const statement of sourceFile.statements) {
-		if (!ts.isExportDeclaration(statement)) continue;
-		if (statement.isTypeOnly) continue;
-		if (!statement.exportClause || !ts.isNamedExports(statement.exportClause))
-			continue;
-		if (
-			!statement.moduleSpecifier ||
-			!ts.isStringLiteral(statement.moduleSpecifier)
-		)
-			continue;
+	for (const statement of sourceFile.program.body) {
+		// Only `export { ... } from "./module"` re-exports of values.
+		if (statement.type !== "ExportNamedDeclaration") continue;
+		if (statement.exportKind === "type") continue;
+		if (!statement.source) continue;
 
-		const moduleSpecifier = statement.moduleSpecifier.text;
+		const moduleSpecifier = statement.source.value;
 		const modulePath = resolveSourceFile(
 			resolve(dirname(barrelPath), moduleSpecifier),
 		);
@@ -72,16 +86,16 @@ export function crawlComponentDocs({
 
 		watchedFiles.add(modulePath);
 
-		for (const element of statement.exportClause.elements) {
-			if (element.isTypeOnly) continue;
-			const exportedName = element.name.text;
+		for (const specifier of statement.specifiers) {
+			if (specifier.exportKind === "type") continue;
+			const exportedName = moduleExportNameText(specifier.exported);
 			if (!isPublicComponentName(exportedName)) continue;
 
 			try {
 				const doc = extractComponentDoc({
 					modulePath,
 					componentName: exportedName,
-					localName: element.propertyName?.text ?? exportedName,
+					localName: moduleExportNameText(specifier.local),
 				});
 				docs.push({
 					componentName: exportedName,
@@ -108,15 +122,6 @@ export function crawlComponentDocs({
 function isPublicComponentName(name: string): boolean {
 	if (COMPONENT_DOC_EXPORT_EXCLUSIONS.has(name)) return false;
 	return /^[A-Z]/.test(name);
-}
-
-function parseFile(path: string): ts.SourceFile {
-	const source = readFileSync(path, "utf-8");
-	const kind =
-		path.endsWith(".tsx") || path.endsWith(".jsx")
-			? ts.ScriptKind.TSX
-			: ts.ScriptKind.TS;
-	return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
 }
 
 function resolveSourceFile(basePath: string): string | null {
@@ -146,148 +151,135 @@ function extractComponentDoc({
 	componentName: string;
 	localName: string;
 }): { markdown: string; props: ComponentPropDoc[] } {
-	const sourceFile = parseFile(modulePath);
+	const sourceFile = parseSourceFile(modulePath);
 	const component = findComponentDeclaration(sourceFile, localName);
 	if (!component)
 		throw new Error(`exported component "${localName}" not found`);
 
 	const markdown =
-		getJSDocMarkdown(component) ||
+		leadingJSDocDescriptions(sourceFile, component.docStart).at(-1) ||
 		`Public docs for \`${componentName}\` have not been written yet.`;
-	const propTypeName =
-		getComponentPropTypeName(component) ?? `${componentName}Props`;
-	const defaults = collectParameterDefaults(component);
-	const props = propTypeName
-		? extractProps(sourceFile, propTypeName, defaults)
-		: [];
+	const propsParam = component.params[0];
+	const propTypeName = getPropTypeName(propsParam) ?? `${componentName}Props`;
+	const defaults = collectParameterDefaults(sourceFile, propsParam);
+	const props = extractProps(sourceFile, propTypeName, defaults);
 
 	return { markdown, props };
 }
 
-type ComponentDeclaration =
-	| ts.FunctionDeclaration
-	| ts.VariableDeclaration
-	| ts.ArrowFunction
-	| ts.FunctionExpression;
+type ComponentDeclaration = {
+	/** Parameters of the component function; empty for non-function exports. */
+	params: ParamPattern[];
+	/** Where the component's JSDoc comment ends up: before the exported statement. */
+	docStart: number;
+};
 
+/**
+ * Finds an exported `function Name()` or `const Name = ...` declaration.
+ */
 function findComponentDeclaration(
-	sourceFile: ts.SourceFile,
+	sourceFile: SourceFile,
 	name: string,
 ): ComponentDeclaration | null {
-	for (const statement of sourceFile.statements) {
+	for (const { node, exported, start } of topLevelDeclarations(sourceFile)) {
+		if (!exported) continue;
+
 		if (
-			ts.isFunctionDeclaration(statement) &&
-			statement.name?.text === name &&
-			hasExportModifier(statement)
+			(node.type === "FunctionDeclaration" ||
+				node.type === "TSDeclareFunction") &&
+			node.id?.name === name
 		) {
-			return statement;
+			return { params: node.params, docStart: start };
 		}
 
-		if (!ts.isVariableStatement(statement) || !hasExportModifier(statement))
-			continue;
+		if (node.type !== "VariableDeclaration") continue;
 
-		for (const declaration of statement.declarationList.declarations) {
-			if (!ts.isIdentifier(declaration.name) || declaration.name.text !== name)
+		for (const declarator of node.declarations) {
+			if (declarator.id.type !== "Identifier" || declarator.id.name !== name)
 				continue;
-			const initializer = declaration.initializer;
-			if (
-				initializer &&
-				(ts.isArrowFunction(initializer) ||
-					ts.isFunctionExpression(initializer))
-			) {
-				return initializer;
-			}
-			return declaration;
+			const fn = functionInitializer(declarator);
+			return { params: fn?.params ?? [], docStart: start };
 		}
 	}
 
 	return null;
 }
 
-function hasExportModifier(node: ts.HasModifiers): boolean {
-	return !!ts
-		.getModifiers(node)
-		?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
-}
-
-function getJSDocMarkdown(node: ts.Node): string {
-	const docs = ts
-		.getJSDocCommentsAndTags(node)
-		.filter((doc): doc is ts.JSDoc => ts.isJSDoc(doc));
-	const latest = docs.at(-1);
-	const comment = latest?.comment;
-	if (typeof comment === "string") return comment.trim();
-	return "";
-}
-
-function getComponentPropTypeName(
-	component: ComponentDeclaration,
-): string | null {
-	const parameters =
-		ts.isFunctionDeclaration(component) ||
-		ts.isArrowFunction(component) ||
-		ts.isFunctionExpression(component)
-			? component.parameters
-			: [];
-	const firstParam = parameters[0];
-	const type = firstParam?.type;
-	if (type && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
-		return type.typeName.text;
-	}
+function functionInitializer(
+	declarator: VariableDeclarator,
+): FunctionNode | ArrowFunctionExpression | null {
+	const init = declarator.init;
+	if (
+		init &&
+		(init.type === "ArrowFunctionExpression" ||
+			init.type === "FunctionExpression")
+	)
+		return init;
 	return null;
 }
 
+/** The param pattern without a `= defaultValue` wrapper, e.g. `{ a }: Props`. */
+function unwrapParam(
+	param: ParamPattern | undefined,
+): ParamPattern | BindingPattern | undefined {
+	return param?.type === "AssignmentPattern" ? param.left : param;
+}
+
+/** `Props` in `function X(props: Props)`. */
+function getPropTypeName(param: ParamPattern | undefined): string | null {
+	const pattern = unwrapParam(param);
+	if (!pattern || pattern.type === "TSParameterProperty") return null;
+	const type = pattern.typeAnnotation?.typeAnnotation;
+	if (type?.type === "TSTypeReference" && type.typeName.type === "Identifier")
+		return type.typeName.name;
+	return null;
+}
+
+/** Defaults written in a destructured props parameter, e.g. `{ at = 1 }`. */
 function collectParameterDefaults(
-	component: ComponentDeclaration,
+	sourceFile: SourceFile,
+	param: ParamPattern | undefined,
 ): Map<string, string> {
 	const defaults = new Map<string, string>();
-	const parameters =
-		ts.isFunctionDeclaration(component) ||
-		ts.isArrowFunction(component) ||
-		ts.isFunctionExpression(component)
-			? component.parameters
-			: [];
-	const firstParam = parameters[0];
-	if (!firstParam || !ts.isObjectBindingPattern(firstParam.name))
-		return defaults;
+	const pattern = unwrapParam(param);
+	if (pattern?.type !== "ObjectPattern") return defaults;
 
-	for (const element of firstParam.name.elements) {
-		if (!element.initializer) continue;
-		const name = bindingElementName(element);
+	for (const property of pattern.properties) {
+		if (property.type !== "Property") continue;
+		if (property.value.type !== "AssignmentPattern") continue;
+		const name = propertyKeyText(property.key, property.computed);
 		if (!name) continue;
-		defaults.set(name, element.initializer.getText());
+		defaults.set(name, nodeText(sourceFile, property.value.right));
 	}
 
 	return defaults;
 }
 
-function bindingElementName(element: ts.BindingElement): string | null {
-	if (element.propertyName) return propertyNameText(element.propertyName);
-	return ts.isIdentifier(element.name) ? element.name.text : null;
-}
-
 function extractProps(
-	sourceFile: ts.SourceFile,
+	sourceFile: SourceFile,
 	typeName: string,
 	defaults: Map<string, string>,
 ): ComponentPropDoc[] {
 	const declaration = findTypeDeclaration(sourceFile, typeName);
 	if (!declaration) return [];
 
-	const members = ts.isInterfaceDeclaration(declaration)
-		? [...declaration.members]
-		: typeAliasMembers(sourceFile, declaration);
+	const members =
+		declaration.type === "TSInterfaceDeclaration"
+			? declaration.body.body
+			: typeMembers(sourceFile, declaration.typeAnnotation);
 
 	return members.flatMap((member) => {
-		if (!ts.isPropertySignature(member)) return [];
-		const name = propertyNameText(member.name);
+		if (member.type !== "TSPropertySignature") return [];
+		const name = propertyKeyText(member.key, member.computed);
 		if (!name) return [];
 
+		const type = member.typeAnnotation?.typeAnnotation;
 		const doc: ComponentPropDoc = {
 			name,
-			type: member.type?.getText(sourceFile) ?? "unknown",
-			required: !member.questionToken,
-			description: getJSDocMarkdown(member),
+			type: type ? nodeText(sourceFile, type) : "unknown",
+			required: !member.optional,
+			description:
+				leadingJSDocDescriptions(sourceFile, member.start).at(-1) ?? "",
 		};
 		const defaultValue = defaults.get(name);
 		if (defaultValue !== undefined) doc.defaultValue = defaultValue;
@@ -295,56 +287,38 @@ function extractProps(
 	});
 }
 
-function typeAliasMembers(
-	sourceFile: ts.SourceFile,
-	declaration: ts.TypeAliasDeclaration,
-): ts.TypeElement[] {
-	if (ts.isTypeLiteralNode(declaration.type))
-		return [...declaration.type.members];
-	if (!ts.isIntersectionTypeNode(declaration.type)) return [];
+/**
+ * Members of `{ ... }` or `A & { ... } & B`, following same-file type
+ * references in intersections.
+ */
+function typeMembers(sourceFile: SourceFile, type: TSType): TSSignature[] {
+	if (type.type === "TSTypeLiteral") return type.members;
+	if (type.type !== "TSIntersectionType") return [];
 
-	return declaration.type.types.flatMap((type) => {
-		if (ts.isTypeLiteralNode(type)) return [...type.members];
-		if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName))
+	return type.types.flatMap((part) => {
+		if (part.type === "TSTypeLiteral") return part.members;
+		if (part.type !== "TSTypeReference" || part.typeName.type !== "Identifier")
 			return [];
 
-		const referencedDeclaration = findTypeDeclaration(
-			sourceFile,
-			type.typeName.text,
-		);
-		if (!referencedDeclaration) return [];
-		if (ts.isInterfaceDeclaration(referencedDeclaration)) {
-			return [...referencedDeclaration.members];
-		}
-		return typeAliasMembers(sourceFile, referencedDeclaration);
+		const referenced = findTypeDeclaration(sourceFile, part.typeName.name);
+		if (!referenced) return [];
+		if (referenced.type === "TSInterfaceDeclaration")
+			return referenced.body.body;
+		return typeMembers(sourceFile, referenced.typeAnnotation);
 	});
 }
 
 function findTypeDeclaration(
-	sourceFile: ts.SourceFile,
+	sourceFile: SourceFile,
 	typeName: string,
-): ts.InterfaceDeclaration | ts.TypeAliasDeclaration | null {
-	for (const statement of sourceFile.statements) {
+): TSInterfaceDeclaration | TSTypeAliasDeclaration | null {
+	for (const { node } of topLevelDeclarations(sourceFile)) {
 		if (
-			ts.isInterfaceDeclaration(statement) &&
-			statement.name.text === typeName
+			(node.type === "TSInterfaceDeclaration" ||
+				node.type === "TSTypeAliasDeclaration") &&
+			node.id.name === typeName
 		)
-			return statement;
-		if (
-			ts.isTypeAliasDeclaration(statement) &&
-			statement.name.text === typeName
-		)
-			return statement;
+			return node;
 	}
-	return null;
-}
-
-function propertyNameText(name: ts.PropertyName): string | null {
-	if (
-		ts.isIdentifier(name) ||
-		ts.isStringLiteral(name) ||
-		ts.isNumericLiteral(name)
-	)
-		return name.text;
 	return null;
 }

@@ -43,7 +43,7 @@ try {
 				},
 				devDependencies: {
 					tailwindcss: "^4.0.0",
-					typescript: "^6.0.0",
+					typescript: "^7.0.0",
 				},
 			},
 			null,

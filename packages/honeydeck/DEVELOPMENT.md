@@ -409,6 +409,7 @@ Discovery rules:
 - Honeydeck statically crawls analyzable active layout maps.
 - It discovers colocated `demo` exports from layout modules.
 - Dynamic maps, computed entries, or non-static imports may be skipped with warnings.
+- Source files are parsed with `oxc-parser` (`src/vite-plugin/source-ast.ts`). JSDoc descriptions follow TypeScript's JSDoc rules: the text before the first `@tag`, with the `*` margin removed. Files with syntax errors yield no declarations.
 - Missing demos do not break layouts; reference pages show fallback hints.
 
 ---
