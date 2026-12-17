@@ -97,6 +97,12 @@ To see that state without exporting, add the query parameter while running `hone
 http://localhost:4200/?honeydeckPdfRender=final#/1/0
 ```
 
+## Links
+
+Pages are rasterized images, so PDF text is not selectable. External links stay clickable: every visible `<a href>` pointing to an `http:`, `https:`, or `mailto:` URL gets a PDF link annotation on top of its rendered box. A link that wraps across lines gets one annotation per line.
+
+In-deck navigation links (for example `#/3/0`) get no annotation, because their target only exists in the running presentation.
+
 ## Aspect Ratio
 
 PDF pages follow the deck's `aspectRatio`. Width stays fixed at 1920 and height is derived from the ratio:

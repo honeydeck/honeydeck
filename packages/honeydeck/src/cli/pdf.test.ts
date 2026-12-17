@@ -5,11 +5,16 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import {
 	buildPdfCaptureTargets,
+	type CapturedLink,
+	filterExportableLinks,
+	isExportableLinkUrl,
 	resolveColorMode,
 	resolveDefaultPdfCaptureConcurrency,
+	resolveLinkAnnotationUrl,
 	resolvePdfCaptureConcurrency,
 	resolvePdfSteps,
 	resolveStaticFilePath,
+	toPdfLinkRect,
 } from "../cli/pdf.ts";
 import { parseAspectRatio } from "../runtime/deck/aspectRatio.ts";
 
@@ -231,5 +236,86 @@ describe("resolveStaticFilePath", () => {
 				join(root, "index.html"),
 			);
 		});
+	});
+});
+
+describe("isExportableLinkUrl", () => {
+	it("accepts http, https, and mailto URLs", () => {
+		assert.equal(isExportableLinkUrl("https://example.com"), true);
+		assert.equal(isExportableLinkUrl("http://example.com/a?b=c"), true);
+		assert.equal(isExportableLinkUrl("mailto:hi@example.com"), true);
+	});
+
+	it("rejects in-deck routes and other schemes", () => {
+		assert.equal(isExportableLinkUrl("#/3/0"), false);
+		assert.equal(isExportableLinkUrl("javascript:alert(1)"), false);
+		assert.equal(isExportableLinkUrl("blob:abc"), false);
+		assert.equal(isExportableLinkUrl("   "), false);
+	});
+});
+
+describe("toPdfLinkRect", () => {
+	it("flips the y axis against the page height", () => {
+		assert.deepEqual(
+			toPdfLinkRect(
+				{ url: "https://example.com", x: 100, y: 200, width: 300, height: 40 },
+				1080,
+			),
+			[100, 840, 400, 880],
+		);
+	});
+});
+
+describe("filterExportableLinks", () => {
+	const link = (overrides: Partial<CapturedLink>): CapturedLink => ({
+		url: "https://example.com",
+		x: 10,
+		y: 10,
+		width: 100,
+		height: 20,
+		...overrides,
+	});
+
+	it("keeps visible external links inside the page", () => {
+		const links = [link({})];
+		assert.deepEqual(filterExportableLinks(links, 1920, 1080), links);
+	});
+
+	it("drops zero-size, off-page, and non-external links", () => {
+		const links = [
+			link({ width: 0 }),
+			link({ height: 0 }),
+			link({ x: 1920 }),
+			link({ y: 1080 }),
+			link({ x: -100, width: 100 }),
+			link({ url: "#/2/0" }),
+		];
+		assert.deepEqual(filterExportableLinks(links, 1920, 1080), []);
+	});
+});
+
+describe("resolveLinkAnnotationUrl", () => {
+	const origin = "http://127.0.0.1:4321";
+
+	it("keeps external URLs exactly as authored", () => {
+		assert.equal(
+			resolveLinkAnnotationUrl("https://honeydeck.dev", origin),
+			"https://honeydeck.dev",
+		);
+		assert.equal(
+			resolveLinkAnnotationUrl(" mailto:hi@example.com ", origin),
+			"mailto:hi@example.com",
+		);
+	});
+
+	it("drops in-deck links served from the capture origin", () => {
+		assert.equal(
+			resolveLinkAnnotationUrl(
+				`${origin}/?honeydeckPdfRender=step#/theme`,
+				origin,
+			),
+			null,
+		);
+		assert.equal(resolveLinkAnnotationUrl("#/3/0", origin), null);
 	});
 });
