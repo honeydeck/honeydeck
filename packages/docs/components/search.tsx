@@ -16,7 +16,7 @@ import {
 	type SearchItemType,
 	type SharedProps,
 } from "fumadocs-ui/components/dialog/search";
-import { isValidElement, useMemo } from "react";
+import { isValidElement, useEffect, useMemo } from "react";
 
 type SearchResult = {
 	content?: unknown;
@@ -103,7 +103,14 @@ function rerankSearchResults<T extends SearchItemType | SearchResultItem>(
 
 export function ClientSearchDialog(props: SharedProps) {
 	const search = useStaticSearch({ from: "/search-index.json" });
-	const { data, isLoading } = search;
+	const { data, isLoading, onSearchChange } = search;
+	const { open } = props;
+
+	// The dialog stays mounted, so reset the query once it closes.
+	useEffect(() => {
+		if (!open) onSearchChange("");
+	}, [open, onSearchChange]);
+
 	const items = useMemo(
 		() => (data ? rerankSearchResults(data.items, data.query) : null),
 		[data],
