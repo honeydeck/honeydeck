@@ -6,7 +6,6 @@ packages:
   - demos/*
 allowBuilds:
   esbuild: true
-  sharp: true
 minimumReleaseAgeExclude:
   - "@mermaid-js/core@13.0.0"
   - "@mermaid-js/diagram-agentflow@13.0.0"
