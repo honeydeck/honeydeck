@@ -15,11 +15,7 @@ export const smallButtonClass = `inline-flex min-h-[2.35rem] flex-1 basis-48 ite
 export const quietLinkClass = `inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-surface-foreground/70 no-underline hover:text-foreground ${hoverBorderClass} ${transitionClass}`;
 
 export type ButtonVariant =
-	| "primary"
-	| "secondary"
-	| "icon"
-	| "small"
-	| "quiet";
+	"primary" | "secondary" | "icon" | "small" | "quiet";
 
 const buttonClassByVariant: Record<ButtonVariant, string> = {
 	primary: buttonPrimaryClass,

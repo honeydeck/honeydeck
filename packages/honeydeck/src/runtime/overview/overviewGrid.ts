@@ -59,10 +59,7 @@ export function getOverviewGridColumnCount(grid: HTMLElement | null): number {
 }
 
 export type OverviewGridSelectionDirection =
-	| "ArrowRight"
-	| "ArrowLeft"
-	| "ArrowDown"
-	| "ArrowUp";
+	"ArrowRight" | "ArrowLeft" | "ArrowDown" | "ArrowUp";
 
 export type OverviewGridSelectionMove = {
 	selected: number;

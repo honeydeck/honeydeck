@@ -8,18 +8,18 @@
 	},
 	"dependencies": {
 		"@honeydeck/honeydeck": "workspace:*",
-		"@react-three/drei": "^10.7.7",
-		"@react-three/fiber": "^9.6.1",
+		"@react-three/drei": "^10.7.9",
+		"@react-three/fiber": "^9.8.2",
 		"clsx": "^2.1.1",
-		"react": "^19.2.6",
-		"react-dom": "^19.2.6",
-		"tailwind-merge": "^3.6.0",
-		"three": "^0.180.0"
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"tailwind-merge": "^3.7.3",
+		"three": "^0.187.0"
 	},
 	"devDependencies": {
-		"@types/react": "^19.2.14",
-		"@types/react-dom": "^19.2.3",
-		"tailwindcss": "^4.3.0",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3"
 	}
 }
