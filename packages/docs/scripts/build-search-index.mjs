@@ -137,7 +137,6 @@ export async function buildSearchIndex({
 	const indexes = discoverPages(resolvedContentRoot);
 	const search = createSearchAPI("advanced", {
 		indexes,
-		language: "english",
 	});
 	const exported = await search.export();
 	mkdirSync(dirname(resolvedOutputPath), { recursive: true });

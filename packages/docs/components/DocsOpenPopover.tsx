@@ -21,7 +21,11 @@ type LinkItem = {
 	title: string;
 };
 
-type DocsOpenPopoverProps = ComponentProps<typeof PopoverTrigger> & {
+type DocsOpenPopoverProps = Omit<
+	ComponentProps<typeof PopoverTrigger>,
+	"className"
+> & {
+	className?: string;
 	githubUrl?: string;
 	markdownUrl?: string;
 };
@@ -59,7 +63,7 @@ export function DocsOpenPopover({
 				{...props}
 				className={cn(
 					buttonVariants({ color: "secondary", size: "sm" }),
-					"gap-2 data-[state=open]:bg-fd-accent data-[state=open]:text-fd-accent-foreground",
+					"gap-2 data-popup-open:bg-fd-accent data-popup-open:text-fd-accent-foreground",
 					props.className,
 				)}
 			>
