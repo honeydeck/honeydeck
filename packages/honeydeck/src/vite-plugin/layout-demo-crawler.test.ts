@@ -48,7 +48,7 @@ export const demo = { mdx: '# Clean Default Demo' }
 		`
 export default function TwoColLayout() { return null }
 export const demo = {
-  mdx: "import { Left, Right } from '@honeydeck/honeydeck/layouts/clean/TwoCol'\n\n# Clean TwoCol Demo",
+  mdx: "import { Left, Right } from '@honeydeck/honeydeck/layouts/clean/TwoCol'\\n\\n# Clean TwoCol Demo",
 }
 `,
 	);
@@ -118,7 +118,7 @@ export const demo = { mdx: '# Bee Honey Demo' }
 		join(packageRoot, "src", "layouts", "bee", "Hive.tsx"),
 		`
 export default function HiveLayout() { return null }
-export const demo = { mdx: "import Hive from '@honeydeck/honeydeck/layouts/bee/Hive'\n\n# Bee Hive Demo" }
+export const demo = { mdx: "import Hive from '@honeydeck/honeydeck/layouts/bee/Hive'\\n\\n# Bee Hive Demo" }
 `,
 	);
 }

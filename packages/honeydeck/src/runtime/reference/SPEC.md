@@ -40,7 +40,7 @@ Shows one card for each layout currently available to the deck author, i.e. ever
   - Active/inactive states must read as tabs, not plain text links
 - The copy action in the usage reference must look and behave like a button, with clear affordance and copied feedback
 
-Layout prop docs are statically extracted from the layout component's `LayoutProps<Frontmatter>` type. Property descriptions come from JSDoc comments on the frontmatter type fields. If no layout-specific frontmatter is discovered, the `Props` tab still documents the required `layout` selector.
+Layout prop docs are statically extracted from the layout component's `LayoutProps<Frontmatter>` type. Property descriptions come from JSDoc comments on the frontmatter type fields. If no layout-specific frontmatter is discovered, the `Props` tab still documents the required `layout` selector. A layout module that does not parse contributes no demo and no prop docs.
 
 ## Components Tab
 

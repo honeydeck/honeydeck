@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
 	dirname,
@@ -8,7 +8,29 @@ import {
 	resolve,
 	sep,
 } from "node:path";
-import ts from "typescript";
+import {
+	type ExportDefaultDeclaration,
+	type Expression,
+	type ObjectExpression,
+	type ObjectProperty,
+	type ObjectPropertyKind,
+	type SpreadElement,
+	type StaticMemberExpression,
+	type TSType,
+	type TSTypeAliasDeclaration,
+	type TSTypeName,
+	type TSTypeReference,
+	Visitor,
+} from "oxc-parser";
+import {
+	leadingJSDocDescriptions,
+	moduleExportNameText,
+	nodeText,
+	parseSourceFile,
+	propertyKeyText,
+	type SourceFile,
+	topLevelDeclarations,
+} from "./source-ast.ts";
 
 const SOURCE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js"];
 
@@ -133,9 +155,9 @@ function crawlLayoutMapFile(
 	context.visitedMaps.add(mapPath);
 	context.watchedFiles.add(mapPath);
 
-	let sourceFile: ts.SourceFile;
+	let sourceFile: SourceFile;
 	try {
-		sourceFile = parseFile(mapPath);
+		sourceFile = parseSourceFile(mapPath);
 	} catch (error) {
 		context.warnings.push(
 			`Could not read layout map "${mapPath}": ${String(error)}`,
@@ -156,16 +178,12 @@ function crawlLayoutMapFile(
 	const demos: DiscoveredLayoutDemo[] = [];
 
 	for (const property of exportObject.properties) {
-		if (ts.isSpreadAssignment(property)) {
+		if (property.type === "SpreadElement") {
 			demos.push(...crawlSpreadLayoutMap(property, bindings, mapPath, context));
 			continue;
 		}
 
-		if (
-			!ts.isPropertyAssignment(property) &&
-			!ts.isShorthandPropertyAssignment(property)
-		)
-			continue;
+		if (!isValueProperty(property)) continue;
 
 		const layoutName = getLayoutName(property);
 		if (!layoutName) continue;
@@ -204,30 +222,30 @@ function crawlLayoutMapFile(
 }
 
 function crawlSpreadLayoutMap(
-	property: ts.SpreadAssignment,
+	property: SpreadElement,
 	bindings: Map<string, ImportBinding>,
 	mapPath: string,
 	context: CrawlContext,
 ): DiscoveredLayoutDemo[] {
-	const expression = unwrapExpression(property.expression);
-	if (!ts.isIdentifier(expression)) {
+	const expression = unwrapExpression(property.argument);
+	if (expression.type !== "Identifier") {
 		context.warnings.push(
 			`Spread layout map in "${mapPath}" is dynamic; demo auto-discovery skipped for that spread.`,
 		);
 		return [];
 	}
 
-	const binding = bindings.get(expression.text);
+	const binding = bindings.get(expression.name);
 	if (!binding) {
 		context.warnings.push(
-			`Spread layout map "${expression.text}" in "${mapPath}" is not a static import; demo auto-discovery skipped for that spread.`,
+			`Spread layout map "${expression.name}" in "${mapPath}" is not a static import; demo auto-discovery skipped for that spread.`,
 		);
 		return [];
 	}
 
 	if (binding.importedName !== "default") {
 		context.warnings.push(
-			`Spread layout map "${expression.text}" in "${mapPath}" is not a default import; demo auto-discovery skipped for that spread.`,
+			`Spread layout map "${expression.name}" in "${mapPath}" is not a default import; demo auto-discovery skipped for that spread.`,
 		);
 		return [];
 	}
@@ -251,41 +269,26 @@ export function toFsImportSpecifier(path: string): string {
 	return `/@fs/${normalizePath(path)}`;
 }
 
-function parseFile(path: string): ts.SourceFile {
-	const source = readFileSync(path, "utf-8");
-	const kind =
-		path.endsWith(".tsx") || path.endsWith(".jsx")
-			? ts.ScriptKind.TSX
-			: ts.ScriptKind.TS;
-	return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
-}
-
 function collectImportBindings(
-	sourceFile: ts.SourceFile,
+	sourceFile: SourceFile,
 ): Map<string, ImportBinding> {
 	const bindings = new Map<string, ImportBinding>();
 
-	for (const statement of sourceFile.statements) {
-		if (!ts.isImportDeclaration(statement)) continue;
-		if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
+	for (const statement of sourceFile.program.body) {
+		if (statement.type !== "ImportDeclaration") continue;
 
-		const moduleSpecifier = statement.moduleSpecifier.text;
-		const clause = statement.importClause;
-		if (!clause) continue;
-
-		if (clause.name) {
-			bindings.set(clause.name.text, {
-				moduleSpecifier,
-				importedName: "default",
-			});
-		}
-
-		const namedBindings = clause.namedBindings;
-		if (namedBindings && ts.isNamedImports(namedBindings)) {
-			for (const element of namedBindings.elements) {
-				bindings.set(element.name.text, {
+		const moduleSpecifier = statement.source.value;
+		for (const specifier of statement.specifiers) {
+			if (specifier.type === "ImportDefaultSpecifier") {
+				bindings.set(specifier.local.name, {
 					moduleSpecifier,
-					importedName: element.propertyName?.text ?? element.name.text,
+					importedName: "default",
+				});
+			}
+			if (specifier.type === "ImportSpecifier") {
+				bindings.set(specifier.local.name, {
+					moduleSpecifier,
+					importedName: moduleExportNameText(specifier.imported),
 				});
 			}
 		}
@@ -295,62 +298,91 @@ function collectImportBindings(
 }
 
 function findDefaultExportObject(
-	sourceFile: ts.SourceFile,
-): ts.ObjectLiteralExpression | null {
-	const variables = new Map<string, ts.Expression>();
+	sourceFile: SourceFile,
+): ObjectExpression | null {
+	const variables = new Map<string, Expression>();
+	const declarations = topLevelDeclarations(sourceFile);
 
-	for (const statement of sourceFile.statements) {
-		if (ts.isVariableStatement(statement)) {
-			for (const declaration of statement.declarationList.declarations) {
-				if (ts.isIdentifier(declaration.name) && declaration.initializer) {
-					variables.set(declaration.name.text, declaration.initializer);
-				}
+	for (const { node } of declarations) {
+		if (node.type !== "VariableDeclaration") continue;
+		for (const declarator of node.declarations) {
+			if (declarator.id.type === "Identifier" && declarator.init) {
+				variables.set(declarator.id.name, declarator.init);
 			}
 		}
 	}
 
-	for (const statement of sourceFile.statements) {
-		if (ts.isExportAssignment(statement)) {
-			const expression = unwrapExpression(statement.expression);
-			if (ts.isObjectLiteralExpression(expression)) return expression;
-			if (ts.isIdentifier(expression)) {
-				const initializer = variables.get(expression.text);
-				const unwrapped = initializer ? unwrapExpression(initializer) : null;
-				if (unwrapped && ts.isObjectLiteralExpression(unwrapped))
-					return unwrapped;
-			}
+	for (const statement of sourceFile.program.body) {
+		let exported: Expression | null = null;
+		if (statement.type === "TSExportAssignment")
+			exported = statement.expression;
+		if (
+			statement.type === "ExportDefaultDeclaration" &&
+			isExpression(statement.declaration)
+		)
+			exported = statement.declaration;
+		if (!exported) continue;
+
+		const expression = unwrapExpression(exported);
+		if (expression.type === "ObjectExpression") return expression;
+		if (expression.type === "Identifier") {
+			const initializer = variables.get(expression.name);
+			const unwrapped = initializer ? unwrapExpression(initializer) : null;
+			if (unwrapped?.type === "ObjectExpression") return unwrapped;
 		}
 	}
 
 	return null;
 }
 
-function unwrapExpression(expression: ts.Expression): ts.Expression {
+/** `export default` also accepts declarations; only expressions are maps. */
+function isExpression(
+	node: ExportDefaultDeclaration["declaration"],
+): node is Expression {
+	return (
+		node.type !== "FunctionDeclaration" &&
+		node.type !== "TSDeclareFunction" &&
+		node.type !== "ClassDeclaration" &&
+		node.type !== "TSInterfaceDeclaration"
+	);
+}
+
+/** Strips `as`, `satisfies`, `<T>` assertions, and parentheses. */
+function unwrapExpression(expression: Expression): Expression {
 	let current = expression;
 	while (
-		ts.isAsExpression(current) ||
-		ts.isSatisfiesExpression(current) ||
-		ts.isParenthesizedExpression(current) ||
-		ts.isTypeAssertionExpression(current)
+		current.type === "TSAsExpression" ||
+		current.type === "TSSatisfiesExpression" ||
+		current.type === "ParenthesizedExpression" ||
+		current.type === "TSTypeAssertion"
 	) {
 		current = current.expression;
 	}
 	return current;
 }
 
-function getLayoutName(
-	property: ts.PropertyAssignment | ts.ShorthandPropertyAssignment,
-): string | null {
-	if (ts.isShorthandPropertyAssignment(property)) return property.name.text;
+/** `layouts.Name`; computed `layouts["Name"]` and private `#name` do not count. */
+function isStaticMemberExpression(
+	expression: Expression,
+): expression is StaticMemberExpression {
+	return (
+		expression.type === "MemberExpression" &&
+		!expression.computed &&
+		expression.property.type === "Identifier"
+	);
+}
 
-	const name = property.name;
-	if (
-		ts.isIdentifier(name) ||
-		ts.isStringLiteral(name) ||
-		ts.isNumericLiteral(name)
-	)
-		return name.text;
-	return null;
+/** `name: value` or shorthand `name`; not methods, accessors, or spreads. */
+function isValueProperty(
+	property: ObjectPropertyKind,
+): property is ObjectProperty {
+	return (
+		property.type === "Property" && property.kind === "init" && !property.method
+	);
+}
+
+function getLayoutName(property: ObjectProperty): string | null {
+	return propertyKeyText(property.key, property.computed);
 }
 
 type LayoutModuleReference = Pick<
@@ -365,19 +397,17 @@ function resolveLayoutModuleReference({
 	mapPath,
 	context,
 }: {
-	property: ts.PropertyAssignment | ts.ShorthandPropertyAssignment;
+	property: ObjectProperty;
 	layoutName: string;
 	bindings: Map<string, ImportBinding>;
 	mapPath: string;
 	context: CrawlContext;
 }): LayoutModuleReference | null {
-	const value = ts.isShorthandPropertyAssignment(property)
-		? property.name
-		: unwrapExpression(property.initializer);
+	const value = unwrapExpression(property.value);
 
-	if (ts.isIdentifier(value)) {
+	if (value.type === "Identifier") {
 		return resolveImportedLayoutReference(
-			value.text,
+			value.name,
 			layoutName,
 			bindings,
 			mapPath,
@@ -385,7 +415,7 @@ function resolveLayoutModuleReference({
 		);
 	}
 
-	if (ts.isPropertyAccessExpression(value)) {
+	if (isStaticMemberExpression(value)) {
 		return resolveLayoutMapMemberReference(
 			value,
 			layoutName,
@@ -453,34 +483,31 @@ function resolveImportedLayoutReference(
 }
 
 function resolveLayoutMapMemberReference(
-	memberExpression: ts.PropertyAccessExpression,
+	memberExpression: StaticMemberExpression,
 	layoutName: string,
 	bindings: Map<string, ImportBinding>,
 	mapPath: string,
 	context: CrawlContext,
 ): LayoutModuleReference | null {
-	const mapIdentifier = unwrapExpression(memberExpression.expression);
-	if (
-		!ts.isIdentifier(mapIdentifier) ||
-		!ts.isIdentifier(memberExpression.name)
-	) {
+	const mapIdentifier = unwrapExpression(memberExpression.object);
+	if (mapIdentifier.type !== "Identifier") {
 		context.warnings.push(
 			`Layout "${layoutName}" is not backed by a static import; demo auto-discovery skipped.`,
 		);
 		return null;
 	}
 
-	const binding = bindings.get(mapIdentifier.text);
+	const binding = bindings.get(mapIdentifier.name);
 	if (!binding) {
 		context.warnings.push(
-			`Layout "${layoutName}" references layout map "${mapIdentifier.text}" without a static import; demo auto-discovery skipped.`,
+			`Layout "${layoutName}" references layout map "${mapIdentifier.name}" without a static import; demo auto-discovery skipped.`,
 		);
 		return null;
 	}
 
 	if (binding.importedName !== "default") {
 		context.warnings.push(
-			`Layout "${layoutName}" references layout map "${mapIdentifier.text}", but only default-imported layout maps can be inspected.`,
+			`Layout "${layoutName}" references layout map "${mapIdentifier.name}", but only default-imported layout maps can be inspected.`,
 		);
 		return null;
 	}
@@ -497,7 +524,7 @@ function resolveLayoutMapMemberReference(
 		return null;
 	}
 
-	const memberName = memberExpression.name.text;
+	const memberName = memberExpression.property.name;
 	const lookupContext = {
 		...context,
 		visitedMaps: new Set<string>(),
@@ -527,26 +554,21 @@ function resolveNamedExportModulePath(
 	visited.add(visitKey);
 	watchedFiles?.add(modulePath);
 
-	let sourceFile: ts.SourceFile;
+	let sourceFile: SourceFile;
 	try {
-		sourceFile = parseFile(modulePath);
+		sourceFile = parseSourceFile(modulePath);
 	} catch {
 		return null;
 	}
 
-	for (const statement of sourceFile.statements) {
-		if (!ts.isExportDeclaration(statement)) continue;
-
-		if (!statement.exportClause) {
-			if (
-				!statement.moduleSpecifier ||
-				!ts.isStringLiteral(statement.moduleSpecifier)
-			)
-				continue;
+	for (const statement of sourceFile.program.body) {
+		// `export * from "./module"`
+		if (statement.type === "ExportAllDeclaration") {
+			if (statement.exported) continue;
 
 			const starModulePath = resolveImportedModule(
 				modulePath,
-				statement.moduleSpecifier.text,
+				statement.source.value,
 				packageRoot,
 			);
 			if (!starModulePath) continue;
@@ -562,30 +584,29 @@ function resolveNamedExportModulePath(
 			continue;
 		}
 
-		if (!ts.isNamedExports(statement.exportClause)) continue;
+		// `export { ... }` and `export { ... } from "./module"`
+		if (statement.type !== "ExportNamedDeclaration" || statement.declaration)
+			continue;
 
-		for (const element of statement.exportClause.elements) {
-			if (element.name.text !== exportedName) continue;
+		for (const specifier of statement.specifiers) {
+			if (moduleExportNameText(specifier.exported) !== exportedName) continue;
+			const localName = moduleExportNameText(specifier.local);
 
-			if (
-				statement.moduleSpecifier &&
-				ts.isStringLiteral(statement.moduleSpecifier)
-			) {
+			if (statement.source) {
 				const importedModulePath = resolveImportedModule(
 					modulePath,
-					statement.moduleSpecifier.text,
+					statement.source.value,
 					packageRoot,
 				);
 				if (!importedModulePath) return null;
 				watchedFiles?.add(importedModulePath);
 
-				const importedName = element.propertyName?.text ?? element.name.text;
-				if (importedName === "default") return importedModulePath;
+				if (localName === "default") return importedModulePath;
 
 				return (
 					resolveNamedExportModulePath(
 						importedModulePath,
-						importedName,
+						localName,
 						packageRoot,
 						watchedFiles,
 						visited,
@@ -593,7 +614,6 @@ function resolveNamedExportModulePath(
 				);
 			}
 
-			const localName = element.propertyName?.text ?? element.name.text;
 			const binding = collectImportBindings(sourceFile).get(localName);
 			if (!binding) return modulePath;
 
@@ -618,21 +638,23 @@ function resolveNamedExportModulePath(
 		}
 	}
 
-	for (const statement of sourceFile.statements) {
-		if (!hasExportModifier(statement)) continue;
+	// `export function Name`, `export class Name`, `export const Name`
+	for (const { node, exported } of topLevelDeclarations(sourceFile)) {
+		if (!exported) continue;
 		if (
-			(ts.isFunctionDeclaration(statement) ||
-				ts.isClassDeclaration(statement)) &&
-			statement.name?.text === exportedName
+			(node.type === "FunctionDeclaration" ||
+				node.type === "TSDeclareFunction" ||
+				node.type === "ClassDeclaration") &&
+			node.id?.name === exportedName
 		) {
 			return modulePath;
 		}
 
-		if (ts.isVariableStatement(statement)) {
-			for (const declaration of statement.declarationList.declarations) {
+		if (node.type === "VariableDeclaration") {
+			for (const declarator of node.declarations) {
 				if (
-					ts.isIdentifier(declaration.name) &&
-					declaration.name.text === exportedName
+					declarator.id.type === "Identifier" &&
+					declarator.id.name === exportedName
 				)
 					return modulePath;
 			}
@@ -640,16 +662,6 @@ function resolveNamedExportModulePath(
 	}
 
 	return null;
-}
-
-function hasExportModifier(node: ts.Node): boolean {
-	return (
-		ts.canHaveModifiers(node) &&
-		(ts
-			.getModifiers(node)
-			?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ??
-			false)
-	);
 }
 
 function resolveImportedModule(
@@ -737,21 +749,22 @@ function resolveSourceFile(basePath: string): string | null {
 function extractDemoMetadata(
 	modulePath: string,
 ): StaticDemoMetadata | undefined {
-	const sourceFile = parseFile(modulePath);
+	const sourceFile = parseSourceFile(modulePath);
 	const demoInitializer = findExportedDemoInitializer(sourceFile);
 	if (!demoInitializer) return undefined;
 
 	const demoObject = unwrapExpression(demoInitializer);
-	if (!ts.isObjectLiteralExpression(demoObject)) return { dynamicMdx: true };
+	if (demoObject.type !== "ObjectExpression") return { dynamicMdx: true };
 
 	const result: StaticDemoMetadata = {};
 
 	for (const property of demoObject.properties) {
-		if (!ts.isPropertyAssignment(property)) continue;
-		const name = propertyNameText(property.name);
+		// Only `name: value`; shorthand, methods, and spreads are skipped.
+		if (!isValueProperty(property) || property.shorthand) continue;
+		const name = propertyKeyText(property.key, property.computed);
 		if (!name) continue;
 
-		const initializer = unwrapExpression(property.initializer);
+		const initializer = unwrapExpression(property.value);
 
 		if (name === "mdx") {
 			const text = staticPrimitive(initializer);
@@ -770,9 +783,9 @@ function extractLayoutPropDocs(
 	modulePath: string,
 	packageRoot: string,
 ): LayoutPropDoc[] {
-	let sourceFile: ts.SourceFile;
+	let sourceFile: SourceFile;
 	try {
-		sourceFile = parseFile(modulePath);
+		sourceFile = parseSourceFile(modulePath);
 	} catch {
 		return [];
 	}
@@ -788,56 +801,58 @@ function extractLayoutPropDocs(
 	);
 }
 
+/** `Frontmatter` in the first `LayoutProps<Frontmatter>` in source order. */
 function findFirstLayoutPropsTypeArgument(
-	sourceFile: ts.SourceFile,
-): ts.TypeNode | null {
-	let result: ts.TypeNode | null = null;
+	sourceFile: SourceFile,
+): TSType | null {
+	let first: TSTypeReference | null = null;
 
-	function visit(node: ts.Node): void {
-		if (result) return;
-		if (
-			ts.isTypeReferenceNode(node) &&
-			node.typeArguments?.[0] &&
-			typeReferenceName(node.typeName) === "LayoutProps"
-		) {
-			result = node.typeArguments[0];
-			return;
-		}
+	new Visitor({
+		TSTypeReference(node) {
+			if (!node.typeArguments?.params[0]) return;
+			if (typeReferenceName(node.typeName) !== "LayoutProps") return;
+			// Outer references win over nested ones that start at the same spot.
+			if (
+				!first ||
+				node.start < first.start ||
+				(node.start === first.start && node.end > first.end)
+			)
+				first = node;
+		},
+	}).visit(sourceFile.program);
 
-		ts.forEachChild(node, visit);
-	}
-
-	visit(sourceFile);
-	return result;
+	return (first as TSTypeReference | null)?.typeArguments?.params[0] ?? null;
 }
 
 function extractPropDocsFromTypeNode(
-	typeNode: ts.TypeNode,
-	sourceFile: ts.SourceFile,
+	typeNode: TSType,
+	sourceFile: SourceFile,
 	modulePath: string,
 	packageRoot: string,
 	visited = new Set<string>(),
 ): LayoutPropDoc[] {
-	if (ts.isTypeLiteralNode(typeNode)) {
+	if (typeNode.type === "TSTypeLiteral") {
 		return typeNode.members.flatMap((member) => {
-			if (!ts.isPropertySignature(member)) return [];
-			const name = propertyNameText(member.name);
+			if (member.type !== "TSPropertySignature") return [];
+			const name = propertyKeyText(member.key, member.computed);
 			if (!name) return [];
 
+			const type = member.typeAnnotation?.typeAnnotation;
 			return [
 				{
 					name,
 					type: normalizeTypeText(
-						member.type ? member.type.getText(sourceFile) : "unknown",
+						type ? nodeText(sourceFile, type) : "unknown",
 					),
-					required: !member.questionToken,
-					description: jsDocDescription(member),
+					required: !member.optional,
+					description:
+						leadingJSDocDescriptions(sourceFile, member.start)[0] ?? "",
 				},
 			];
 		});
 	}
 
-	if (ts.isIntersectionTypeNode(typeNode)) {
+	if (typeNode.type === "TSIntersectionType") {
 		return dedupePropDocs(
 			typeNode.types.flatMap((part) =>
 				extractPropDocsFromTypeNode(
@@ -851,7 +866,7 @@ function extractPropDocsFromTypeNode(
 		);
 	}
 
-	if (ts.isTypeReferenceNode(typeNode)) {
+	if (typeNode.type === "TSTypeReference") {
 		const name = typeReferenceName(typeNode.typeName);
 		if (!name) return [];
 
@@ -862,7 +877,7 @@ function extractPropDocsFromTypeNode(
 		const localAlias = findTypeAlias(sourceFile, name);
 		if (localAlias) {
 			return extractPropDocsFromTypeNode(
-				localAlias.type,
+				localAlias.typeAnnotation,
 				sourceFile,
 				modulePath,
 				packageRoot,
@@ -880,9 +895,9 @@ function extractPropDocsFromTypeNode(
 		);
 		if (!importedModulePath) return [];
 
-		let importedSourceFile: ts.SourceFile;
+		let importedSourceFile: SourceFile;
 		try {
-			importedSourceFile = parseFile(importedModulePath);
+			importedSourceFile = parseSourceFile(importedModulePath);
 		} catch {
 			return [];
 		}
@@ -893,7 +908,7 @@ function extractPropDocsFromTypeNode(
 		if (!importedAlias) return [];
 
 		return extractPropDocsFromTypeNode(
-			importedAlias.type,
+			importedAlias.typeAnnotation,
 			importedSourceFile,
 			importedModulePath,
 			packageRoot,
@@ -904,38 +919,25 @@ function extractPropDocsFromTypeNode(
 	return [];
 }
 
-function typeReferenceName(typeName: ts.EntityName): string | null {
-	if (ts.isIdentifier(typeName)) return typeName.text;
-	return typeName.right.text;
+function typeReferenceName(typeName: TSTypeName): string | null {
+	if (typeName.type === "Identifier") return typeName.name;
+	if (typeName.type === "TSQualifiedName") return typeName.right.name;
+	return null;
 }
 
 function findTypeAlias(
-	sourceFile: ts.SourceFile,
+	sourceFile: SourceFile,
 	name: string,
-): ts.TypeAliasDeclaration | null {
-	return (
-		sourceFile.statements.find(
-			(statement): statement is ts.TypeAliasDeclaration =>
-				ts.isTypeAliasDeclaration(statement) && statement.name.text === name,
-		) ?? null
-	);
+): TSTypeAliasDeclaration | null {
+	for (const { node } of topLevelDeclarations(sourceFile)) {
+		if (node.type === "TSTypeAliasDeclaration" && node.id.name === name)
+			return node;
+	}
+	return null;
 }
 
 function normalizeTypeText(type: string): string {
 	return type.replace(/\s+/g, " ").trim();
-}
-
-function jsDocDescription(node: ts.Node): string {
-	const jsDoc = (node as { jsDoc?: Array<{ comment?: unknown }> }).jsDoc?.[0];
-	const comment = jsDoc?.comment;
-	if (typeof comment === "string") return comment.trim();
-	if (Array.isArray(comment)) {
-		return comment
-			.map((part) => ("text" in part ? String(part.text) : ""))
-			.join("")
-			.trim();
-	}
-	return "";
 }
 
 function dedupePropDocs(propDocs: LayoutPropDoc[]): LayoutPropDoc[] {
@@ -951,51 +953,45 @@ function dedupePropDocs(propDocs: LayoutPropDoc[]): LayoutPropDoc[] {
 	return result;
 }
 
+/** The initializer of `export const demo = ...`. */
 function findExportedDemoInitializer(
-	sourceFile: ts.SourceFile,
-): ts.Expression | null {
-	for (const statement of sourceFile.statements) {
-		if (!ts.isVariableStatement(statement)) continue;
-		const exported = statement.modifiers?.some(
-			(modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-		);
-		if (!exported) continue;
+	sourceFile: SourceFile,
+): Expression | null {
+	for (const { node, exported } of topLevelDeclarations(sourceFile)) {
+		if (!exported || node.type !== "VariableDeclaration") continue;
 
-		for (const declaration of statement.declarationList.declarations) {
+		for (const declarator of node.declarations) {
 			if (
-				!ts.isIdentifier(declaration.name) ||
-				declaration.name.text !== "demo" ||
-				!declaration.initializer
+				declarator.id.type !== "Identifier" ||
+				declarator.id.name !== "demo" ||
+				!declarator.init
 			)
 				continue;
-			return declaration.initializer;
+			return declarator.init;
 		}
 	}
 
 	return null;
 }
 
-function propertyNameText(name: ts.PropertyName): string | null {
-	if (
-		ts.isIdentifier(name) ||
-		ts.isStringLiteral(name) ||
-		ts.isNumericLiteral(name)
-	)
-		return name.text;
-	return null;
-}
-
 function staticPrimitive(
-	expression: ts.Expression,
+	expression: Expression,
 ): string | number | boolean | undefined {
+	if (expression.type === "Literal") {
+		const { value } = expression;
+		if (
+			typeof value === "string" ||
+			typeof value === "number" ||
+			typeof value === "boolean"
+		)
+			return value;
+		return undefined;
+	}
 	if (
-		ts.isStringLiteral(expression) ||
-		ts.isNoSubstitutionTemplateLiteral(expression)
+		expression.type === "TemplateLiteral" &&
+		expression.expressions.length === 0
 	)
-		return expression.text;
-	if (expression.kind === ts.SyntaxKind.TrueKeyword) return true;
-	if (expression.kind === ts.SyntaxKind.FalseKeyword) return false;
-	if (ts.isNumericLiteral(expression)) return Number(expression.text);
+		return expression.quasis[0]?.value.cooked ?? undefined;
 	return undefined;
 }
 

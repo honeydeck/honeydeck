@@ -42,6 +42,7 @@ The Honeydeck specification is distributed:
 - `react`, `react-dom`, and Tailwind are peer dependencies of `honeydeck`.
 - Honeydeck wires the Tailwind Vite plugin internally, but Tailwind/theme CSS is only loaded when user-authored CSS imports it; generated projects install `tailwindcss` and import `./styles.css` from `deck.mdx`.
 - Generated projects use compatible semver ranges for React, Tailwind, TypeScript, and types.
+- Build-time static source analysis (layout demo discovery and component docs) parses TS/TSX with `oxc-parser`. TypeScript is a development dependency only; installed `honeydeck` does not need the `typescript` package at runtime.
 - Custom themes, layouts, and components are plain CSS/TypeScript modules; installed-package usage is handled by standard package metadata rather than by a Honeydeck-specific mechanism.
 - Published packages include generated package-local docs under `docs/*.md` plus `docs/index.json` so bundled agent skills can read version-aligned documentation from `node_modules/@honeydeck/honeydeck/docs`.
 - Icons come from `lucide-react` and must use suffixed `...Icon` component exports (for example `ChevronLeftIcon`), not inline SVG path helpers, emoji glyphs, or unsuffixed aliases.
